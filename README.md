@@ -83,19 +83,19 @@ One test, `src/engine/purity.test.ts`, fails the build if the engine or the AI c
 
 ## Routes
 
-| Route | Screen |
-|---|---|
-| `/` | Library of texts |
-| `/add` | Generate, photograph, or paste a text |
-| `/edit/:textId` | Correct or delete a text, behind the PIN |
-| `/review/:textId` | Parent approves the questions |
-| `/share/:textId` | Export a lesson pack as a link or file |
-| `/import` | Import a pack |
-| `/read/:textId` | Timed reading with the highlighter |
-| `/quiz/:sessionId` | Questions, one at a time |
-| `/result/:sessionId` | Results |
-| `/progress` | Speed over time, comprehension, per-skill and per-word mastery |
-| `/settings` | Behind the PIN: children, levels, goal, questions per round, reading and answer modes, fonts, key, usage, backup |
+| Route                | Screen                                                                                                           |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `/`                  | Library of texts                                                                                                 |
+| `/add`               | Generate, photograph, or paste a text                                                                            |
+| `/edit/:textId`      | Correct or delete a text, behind the PIN                                                                         |
+| `/review/:textId`    | Parent approves the questions                                                                                    |
+| `/share/:textId`     | Export a lesson pack as a link or file                                                                           |
+| `/import`            | Import a pack                                                                                                    |
+| `/read/:textId`      | Timed reading with the highlighter                                                                               |
+| `/quiz/:sessionId`   | Questions, one at a time                                                                                         |
+| `/result/:sessionId` | Results                                                                                                          |
+| `/progress`          | Speed over time, comprehension, per-skill and per-word mastery                                                   |
+| `/settings`          | Behind the PIN: children, levels, goal, questions per round, reading and answer modes, fonts, key, usage, backup |
 
 Bottom tabs for Texts, Add, Progress and Settings appear on the screens you navigate between and disappear during reading, the quiz and adding a text.
 
