@@ -2,12 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   applyAttempt,
   comboMultiplier,
-  displayPoints,
-  DEFAULT_SETTINGS,
   INITIAL_SCORE,
   isGoalReached,
   nextTierAt,
-  penaltyFor,
+  scoreAnswers,
+  type AnswerVerdict,
   type AttemptInput,
   type ScoreState,
 } from "./index.ts";
@@ -47,18 +46,6 @@ describe("comboMultiplier", () => {
   });
 });
 
-describe("penaltyFor", () => {
-  it("is nothing before a mistake and escalates after one", () => {
-    expect(penaltyFor(0)).toBe(0);
-    expect(penaltyFor(1)).toBe(5);
-    expect(penaltyFor(2)).toBe(12);
-  });
-
-  it("caps rather than growing without limit", () => {
-    expect(penaltyFor(4)).toBe(penaltyFor(40));
-  });
-});
-
 describe("applyAttempt", () => {
   it("scores by tier", () => {
     expect(applyAttempt(INITIAL_SCORE, { ...correct, tier: "easy" }).delta).toBe(5);
@@ -82,25 +69,19 @@ describe("applyAttempt", () => {
     expect(hinted.state.correct).toBe(state.correct + 1);
   });
 
-  it("lets a hinted answer clear a bad run", () => {
-    const state = run([wrong, wrong]);
-    expect(state.badStreak).toBe(2);
-
-    const hinted = applyAttempt(state, { ...correct, usedHint: true });
-    expect(hinted.state.badStreak).toBe(0);
-  });
-
   it("ends the combo on a single mistake", () => {
     const state = run([correct, correct, correct, correct, wrong]);
     expect(state.goodStreak).toBe(0);
-    expect(state.badStreak).toBe(1);
     expect(state.bestStreak).toBe(4);
   });
 
-  it("only lets a correct answer end a bad run", () => {
-    const state = run([wrong, wrong, correct]);
-    expect(state.badStreak).toBe(0);
-    expect(state.goodStreak).toBe(1);
+  it("never takes points away for a mistake", () => {
+    const before = run([correct, correct]);
+    const missed = applyAttempt(before, wrong);
+    expect(missed.delta).toBe(0);
+    expect(missed.state.points).toBe(before.points);
+    // And the next right answer is worth what it always was.
+    expect(run([wrong, wrong, wrong, correct]).points).toBe(run([correct]).points);
   });
 
   it("flags the moment the multiplier goes up", () => {
@@ -108,31 +89,38 @@ describe("applyAttempt", () => {
     expect(applyAttempt(before, correct).tierUp).toBe(true);
     expect(applyAttempt(INITIAL_SCORE, correct).tierUp).toBe(false);
   });
-
-  it("flags a deepening penalty", () => {
-    const first = applyAttempt(INITIAL_SCORE, wrong);
-    expect(first.tierDown).toBe(true);
-    expect(applyAttempt(first.state, wrong).tierDown).toBe(true);
-  });
 });
 
-describe("displayPoints", () => {
-  it("never shows a child a negative score", () => {
-    const state = run([wrong, wrong, wrong, wrong]);
-    expect(state.rawPoints).toBeLessThan(0);
-    expect(displayPoints(state)).toBe(0);
+const answer = (verdict: AnswerVerdict) => ({
+  verdict,
+  question: { tier: "hard" as const },
+  usedHint: false,
+  ms: 60_000,
+});
+
+describe("scoreAnswers", () => {
+  it("pays for an answer that was settled after the round", () => {
+    expect(scoreAnswers([answer("unsure")], "developing").points).toBe(0);
+    expect(scoreAnswers([answer("correct")], "developing").points).toBe(20);
+  });
+
+  it("does not let an unjudged answer break the combo", () => {
+    const round = (["correct", "correct", "unsure", "correct"] as const).map(answer);
+    expect(scoreAnswers(round, "developing").bestStreak).toBe(3);
+  });
+
+  it("gives half for a partly right answer", () => {
+    expect(scoreAnswers([answer("partial")], "developing").points).toBe(10);
   });
 });
 
 describe("isGoalReached", () => {
-  it("uses the displayed points, not the raw total", () => {
-    const settings = { ...DEFAULT_SETTINGS, goalEnabled: true, goalTarget: 10 };
-    expect(isGoalReached({ ...INITIAL_SCORE, rawPoints: 10 }, settings)).toBe(true);
-    expect(isGoalReached({ ...INITIAL_SCORE, rawPoints: -50 }, settings)).toBe(false);
+  it("compares the points with the target", () => {
+    expect(isGoalReached({ ...INITIAL_SCORE, points: 10 }, 10)).toBe(true);
+    expect(isGoalReached({ ...INITIAL_SCORE, points: 9 }, 10)).toBe(false);
   });
 
-  it("is never reached when the goal is switched off", () => {
-    const settings = { ...DEFAULT_SETTINGS, goalEnabled: false, goalTarget: 10 };
-    expect(isGoalReached({ ...INITIAL_SCORE, rawPoints: 9999 }, settings)).toBe(false);
+  it("is never reached when there is no goal", () => {
+    expect(isGoalReached({ ...INITIAL_SCORE, points: 9999 }, null)).toBe(false);
   });
 });

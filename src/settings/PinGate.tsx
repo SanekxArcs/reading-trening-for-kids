@@ -1,99 +1,137 @@
-import { useState, type ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/i18n/useI18n";
-import { checkPin, hasPin, isUnlocked, setPin } from "./pin.ts";
+import { checkPin, clearPin, hasPin, isUnlocked, markUnlocked, setPin } from "./pin.ts";
+
+type Step = "pin" | "adult" | "create";
+
+/** Easy on paper, out of reach for a child who is learning to read. */
+function newSum(): { a: number; b: number } {
+  return { a: 12 + Math.floor(Math.random() * 8), b: 6 + Math.floor(Math.random() * 4) };
+}
 
 /**
- * Stands between a child and the settings screen.
+ * Stands between a child and the parent screens.
  *
- * Three states: no PIN yet (offer to set one, and let them through either way),
- * locked, and unlocked. Skipping is allowed on purpose — a parent who has not
- * set a PIN should not be blocked out of their own settings by a screen
- * demanding they invent one first.
+ * With a PIN it asks for the PIN. Without one it asks a sum first, because
+ * otherwise whoever tapped the gear first would get to choose the PIN — and
+ * that is usually the child. The same sum is the way back in for a grown-up
+ * who has forgotten it. A PIN itself stays optional.
  */
-export function PinGate({ children }: { children: ReactNode }) {
+export function PinGate({ children, onBack }: { children: ReactNode; onBack?: () => void }) {
   const { t } = useI18n();
   const [unlocked, setUnlocked] = useState(() => isUnlocked());
-  const [configuring, setConfiguring] = useState(() => !hasPin());
+  const [step, setStep] = useState<Step>(() => (hasPin() ? "pin" : "adult"));
+  const [sum, setSum] = useState(newSum);
   const [value, setValue] = useState("");
-  const [wrong, setWrong] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  if (unlocked && !configuring) return <>{children}</>;
+  if (unlocked) return <>{children}</>;
 
-  const submit = async () => {
-    if (configuring) {
-      if (value.length >= 4) {
-        await setPin(value);
-        setConfiguring(false);
-        setUnlocked(true);
-      }
-      return;
-    }
-
-    const ok = await checkPin(value);
-    setWrong(!ok);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
     setValue("");
-    if (ok) setUnlocked(true);
+
+    if (step === "create") {
+      await setPin(value);
+      setUnlocked(true);
+    } else if (step === "adult") {
+      if (Number(value) === sum.a * sum.b) {
+        clearPin();
+        setError(null);
+        setStep("create");
+      } else {
+        // A new sum each time, or the answer could be found by trying.
+        setSum(newSum());
+        setError(t("adultWrong"));
+      }
+    } else if (await checkPin(value)) {
+      setUnlocked(true);
+    } else {
+      setError(t("pinWrong"));
+    }
   };
+
+  const question =
+    step === "adult"
+      ? t("adultCheck", { answer: `${sum.a} × ${sum.b}` })
+      : t(step === "pin" ? "pinPrompt" : "pinCreate");
 
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col gap-4 p-4">
       <header className="flex items-center gap-2">
-        <Button asChild variant="ghost" size="icon" aria-label={t("back")}>
-          <Link to="/">
+        {onBack ? (
+          <Button variant="ghost" size="icon" aria-label={t("back")} onClick={onBack}>
             <ArrowLeft />
-          </Link>
-        </Button>
+          </Button>
+        ) : (
+          <Button asChild variant="ghost" size="icon" aria-label={t("back")}>
+            <Link to="/">
+              <ArrowLeft />
+            </Link>
+          </Button>
+        )}
       </header>
 
       <Card className="mt-auto mb-auto">
-        <CardContent className="flex flex-col items-center gap-5 py-10">
+        <CardContent className="flex flex-col items-center gap-5 py-6">
           <Lock className="size-8 text-muted-foreground" aria-hidden />
-          <p className="text-center font-display text-lg">
-            {configuring ? t("pin") : t("pinPrompt")}
-          </p>
+          <p className="text-center font-display text-lg font-bold">{question}</p>
 
-          <form
-            className="flex w-full flex-col gap-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void submit();
-            }}
-          >
+          <form className="flex w-full flex-col gap-3" onSubmit={(event) => void submit(event)}>
             <Input
-              type="password"
+              // A new field per step, so focus follows the question.
+              key={step}
+              type={step === "adult" ? "text" : "password"}
               inputMode="numeric"
               autoComplete="off"
               value={value}
               onChange={(event) => {
                 setValue(event.target.value.replace(/\D/g, "").slice(0, 8));
-                setWrong(false);
+                setError(null);
               }}
               className="h-14 text-center text-2xl tracking-widest"
-              aria-label={t("pin")}
+              aria-label={question}
               autoFocus
             />
 
-            {wrong && (
+            {error && (
               <p className="text-center text-sm text-wrong" role="alert">
-                {t("pinWrong")}
+                {error}
               </p>
             )}
 
-            <Button type="submit" size="lg" disabled={value.length < 4}>
-              {configuring ? t("save") : t("checkAnswer")}
+            <Button type="submit" size="lg" disabled={value.length < (step === "adult" ? 1 : 4)}>
+              {step === "create" ? t("save") : t("continueOn")}
             </Button>
           </form>
 
-          {configuring && (
-            // A parent who does not want a PIN must not be locked out of their
-            // own settings by a screen insisting they invent one.
-            <Button variant="ghost" onClick={() => setConfiguring(false)}>
-              {t("cancel")}
+          {step === "create" && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                markUnlocked();
+                setUnlocked(true);
+              }}
+            >
+              {t("pinSkip")}
+            </Button>
+          )}
+          {step === "pin" && (
+            <Button
+              variant="ghost"
+              className="text-muted-foreground"
+              onClick={() => {
+                setValue("");
+                setError(null);
+                setStep("adult");
+              }}
+            >
+              {t("pinForgot")}
             </Button>
           )}
         </CardContent>

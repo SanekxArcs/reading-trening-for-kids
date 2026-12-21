@@ -3,8 +3,9 @@ import {
   clampAttemptMs,
   EMPTY_STAT,
   FLUENT_MS,
-  goalForLevel,
-  hasNextLevel,
+  goalPercentForLevel,
+  maxPoints,
+  MAX_LEVEL_PERCENT,
   HALF_LIFE_DAYS,
   masteryBand,
   MAX_ATTEMPT_MS,
@@ -12,7 +13,7 @@ import {
   pickWeighted,
   seededRng,
   selectionWeight,
-  settingsForLevel,
+  roundTarget,
   skillId,
   strengthNow,
   updateStat,
@@ -207,30 +208,35 @@ describe("clampAttemptMs", () => {
   });
 });
 
+const easy = (count: number) => Array.from({ length: count }, () => ({ tier: "easy" as const }));
+
 describe("levels", () => {
-  it("plays level 1 to exactly the goal the parent typed", () => {
-    expect(goalForLevel(137, 1)).toBe(137);
+  it("plays level 1 to exactly the share the parent chose", () => {
+    expect(goalPercentForLevel(60, 1)).toBe(60);
   });
 
-  it("asks for more each level, rounded to something a child can read", () => {
-    expect(goalForLevel(100, 2)).toBe(150);
-    expect(goalForLevel(100, 3)).toBe(230);
+  it("asks for more each level, up to a ceiling", () => {
+    expect(goalPercentForLevel(60, 2)).toBe(65);
+    expect(goalPercentForLevel(60, 50)).toBe(MAX_LEVEL_PERCENT);
   });
 
-  it("changes nothing but the goal", () => {
-    const settings = { ...DEFAULT_SETTINGS, goalEnabled: true, goalTarget: 100 };
-    const levelled = settingsForLevel(settings, 3);
-    expect(levelled.goalTarget).toBe(230);
-    expect({ ...levelled, goalTarget: 100 }).toEqual(settings);
+  it("never asks for less than the parent did", () => {
+    expect(goalPercentForLevel(95, 9)).toBe(95);
   });
 
-  it("leaves settings untouched at level 1, object identity included", () => {
-    const settings = { ...DEFAULT_SETTINGS };
-    expect(settingsForLevel(settings, 1)).toBe(settings);
+  /** The bug this replaces: a fixed goal no short text could ever reach. */
+  it("can be reached on any text at any level, without rushing", () => {
+    for (let count = 1; count <= 16; count++) {
+      for (const level of [1, 5, 40]) {
+        const target = roundTarget(easy(count), DEFAULT_SETTINGS, level);
+        expect(target).not.toBeNull();
+        expect(target!).toBeLessThanOrEqual(maxPoints(easy(count)));
+      }
+    }
   });
 
-  it("stops offering a next level once the goal has hit the ceiling", () => {
-    const settings = { ...DEFAULT_SETTINGS, goalEnabled: true, goalTarget: 10_000 };
-    expect(hasNextLevel(settings, 1)).toBe(false);
+  it("has no target when goals are off or there is nothing to answer", () => {
+    expect(roundTarget(easy(5), { ...DEFAULT_SETTINGS, goalEnabled: false }, 1)).toBeNull();
+    expect(roundTarget([], DEFAULT_SETTINGS, 1)).toBeNull();
   });
 });

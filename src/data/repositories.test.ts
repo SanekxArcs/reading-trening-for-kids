@@ -3,10 +3,12 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "./db.ts";
 import {
   deleteText,
+  editText,
   findAnyQuestionSet,
   finishSession,
   getQuestionSet,
   getSession,
+  listAnswers,
   listSessions,
   listTexts,
   loadStats,
@@ -262,5 +264,73 @@ describe("recordOutcome", () => {
     );
     const stats = await loadStats();
     expect(stats.get(skillId("main_idea", "fluent"))?.correct).toBe(0);
+  });
+});
+
+describe("editText", () => {
+  it("drops the questions but keeps what past answers pointed at", async () => {
+    const text = await saveText({ body: STORY });
+    const textId = text?.id ?? "";
+    await saveQuestionSet({
+      cacheKey: "k",
+      textId,
+      level: "developing",
+      questions: [question()],
+      producedBy: "local",
+      approved: true,
+    });
+    const session = await startSession({
+      textId,
+      cacheKey: "k",
+      level: "developing",
+      readingMs: 60_000,
+      wordCount: 20,
+      charCount: 100,
+      speedCounts: true,
+    });
+    const sessionId = session?.id ?? "";
+    await saveAnswers([
+      {
+        sessionId,
+        questionId: "q1",
+        question: question(),
+        given: "лисиця",
+        verdict: "correct",
+        judgedBy: "local",
+        ms: 1,
+        usedHint: false,
+      },
+    ]);
+
+    expect(
+      await editText(textId, { title: "Нова", body: `Жив собі журавель. ${STORY}`, lang: "uk" }),
+    ).toBe("saved");
+    expect(await getQuestionSet("k")).toBeNull();
+    expect((await listAnswers(sessionId))[0]?.sentence).toBe(
+      "Одного ранку маленька лисиця вийшла з нори.",
+    );
+  });
+
+  it("keeps the questions when only the title changes", async () => {
+    const text = await saveText({ body: STORY });
+    const textId = text?.id ?? "";
+    await saveQuestionSet({
+      cacheKey: "k",
+      textId,
+      level: "developing",
+      questions: [question()],
+      producedBy: "local",
+      approved: true,
+    });
+    expect(await editText(textId, { title: "Лис", body: STORY, lang: "uk" })).toBe("saved");
+    expect(await getQuestionSet("k")).not.toBeNull();
+  });
+
+  it("will not turn one text into a copy of another", async () => {
+    await saveText({ body: STORY });
+    const other = await saveText({ body: "Зовсім інший текст." });
+    expect(await editText(other?.id ?? "", { title: "", body: STORY, lang: "uk" })).toBe(
+      "duplicate",
+    );
   });
 });

@@ -1,3 +1,5 @@
+import { profileKey } from "./profiles.ts";
+
 const KEY = "read_master_level";
 
 /**
@@ -14,7 +16,7 @@ const KEY = "read_master_level";
  */
 export function readPlayerLevel(): number {
   try {
-    const raw = Number.parseInt(localStorage.getItem(KEY) ?? "1", 10);
+    const raw = Number.parseInt(localStorage.getItem(profileKey(KEY)) ?? "1", 10);
     return Number.isInteger(raw) && raw >= 1 ? raw : 1;
   } catch {
     return 1;
@@ -24,7 +26,7 @@ export function readPlayerLevel(): number {
 export function raisePlayerLevel(): number {
   const next = readPlayerLevel() + 1;
   try {
-    localStorage.setItem(KEY, String(next));
+    localStorage.setItem(profileKey(KEY), String(next));
   } catch {
     // Private mode: the level just will not survive a reload.
   }

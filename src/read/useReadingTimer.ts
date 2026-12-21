@@ -4,11 +4,10 @@ export type TimerPhase = "idle" | "running" | "paused" | "done";
 
 export interface ReadingTimer {
   phase: TimerPhase;
-  /** Milliseconds actually spent reading, pauses already deducted. */
-  elapsedMs: number;
   start: () => void;
   pause: () => void;
   resume: () => void;
+  /** Milliseconds actually spent reading, pauses already deducted. */
   stop: () => number;
 }
 
@@ -23,11 +22,10 @@ export interface ReadingTimer {
  *
  * Elapsed time is derived from timestamps rather than accumulated by an
  * interval: a throttled background tab fires timers late and irregularly, and
- * summing those drifts. The interval here exists only to repaint.
+ * summing those drifts.
  */
 export function useReadingTimer(): ReadingTimer {
   const [phase, setPhase] = useState<TimerPhase>("idle");
-  const [elapsedMs, setElapsedMs] = useState(0);
 
   // Accumulated across pauses, plus when the current run began.
   const bankedRef = useRef(0);
@@ -41,7 +39,6 @@ export function useReadingTimer(): ReadingTimer {
   const start = useCallback(() => {
     bankedRef.current = 0;
     startedAtRef.current = Date.now();
-    setElapsedMs(0);
     setPhase("running");
   }, []);
 
@@ -50,7 +47,6 @@ export function useReadingTimer(): ReadingTimer {
       if (current !== "running") return current;
       bankedRef.current = readElapsed();
       startedAtRef.current = null;
-      setElapsedMs(bankedRef.current);
       return "paused";
     });
   }, [readElapsed]);
@@ -67,18 +63,9 @@ export function useReadingTimer(): ReadingTimer {
     const total = readElapsed();
     bankedRef.current = total;
     startedAtRef.current = null;
-    setElapsedMs(total);
     setPhase("done");
     return total;
   }, [readElapsed]);
-
-  // Repaint the visible clock. Once a second is enough — a reading timer that
-  // ticks in tenths would invite a child to race it.
-  useEffect(() => {
-    if (phase !== "running") return;
-    const handle = setInterval(() => setElapsedMs(readElapsed()), 1000);
-    return () => clearInterval(handle);
-  }, [phase, readElapsed]);
 
   // The automatic half of the promise above.
   useEffect(() => {
@@ -89,13 +76,5 @@ export function useReadingTimer(): ReadingTimer {
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, [pause]);
 
-  return { phase, elapsedMs, start, pause, resume, stop };
-}
-
-/** `m:ss`, the only format a child reads at a glance. */
-export function formatDuration(ms: number): string {
-  const total = Math.max(0, Math.round(ms / 1000));
-  const minutes = Math.floor(total / 60);
-  const seconds = total % 60;
-  return `${minutes}:${seconds.toString().padStart(2, "0")}`;
+  return { phase, start, pause, resume, stop };
 }

@@ -37,16 +37,10 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
-        // The parent-only screens (settings, progress, the text library editor)
-        // are never downloaded onto a child's tablet on first install; they are
-        // fetched the first time a grown-up opens them, then kept.
-        globIgnores: ["**/parent-*.js"],
+        // Every chunk is precached, the parent screens included. They used to be
+        // left out, but the library and the settings hook shipped in the same
+        // chunk, so offline the app opened to a blank page.
         runtimeCaching: [
-          {
-            urlPattern: /\/assets\/parent-[^/]+\.js$/,
-            handler: "StaleWhileRevalidate",
-            options: { cacheName: "parent-screens" },
-          },
           /**
            * The two webfonts, kept for a year.
            *
@@ -82,11 +76,11 @@ export default defineConfig({
     rollupOptions: {
       output: {
         /**
-         * Split so a deploy re-downloads only what changed, and so the parent
-         * screens never reach a child's install. Same reasoning as the math app.
+         * Split so a deploy re-downloads only what changed. The parent screens
+         * get chunks of their own from the lazy imports in App.tsx; grouping them
+         * by folder here pulls in code the first screen needs.
          */
         manualChunks(id: string) {
-          if (/\/src\/(settings|progress|library)\//.test(id)) return "parent";
           if (!id.includes("node_modules")) return undefined;
           if (/node_modules\/(react|react-dom|react-router|react-router-dom|scheduler)\//.test(id))
             return "react";

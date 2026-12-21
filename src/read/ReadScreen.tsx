@@ -1,21 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import {
-  ArrowLeft,
-  BookOpen,
-  Eraser,
-  Highlighter,
-  Mic,
-  Minus,
-  Pause,
-  Play,
-  Plus,
-} from "lucide-react";
+import { ArrowLeft, BookOpen, Eraser, Highlighter, Mic, Pause, Play, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useI18n } from "@/i18n/useI18n";
 import { useSettings } from "@/settings/useSettings";
-import { formatDuration, useReadingTimer } from "./useReadingTimer.ts";
+import { useReadingTimer } from "./useReadingTimer.ts";
 import { getQuestionsFor } from "@/quiz/questionSource.ts";
 import {
   getText,
@@ -25,20 +15,29 @@ import {
   startSession,
 } from "@/data/repositories";
 import { useRecorder } from "@/voice/useRecorder";
+import { useSpeaker } from "@/voice/useSpeaker";
 import { aiContext, isAiConfigured, requestReadAloud } from "@/ai/service";
 import { ModeChoice } from "@/components/ModeChoice";
-import { QuickToggles } from "@/components/QuickToggles";
+import { NotFound } from "@/components/NotFound";
+import { ReaderMenu } from "@/components/ReaderMenu";
 import { LeaveButton } from "@/components/LeaveButton";
 import { ReadingCanvas, type ReadingCanvasHandle } from "./ReadingCanvas.tsx";
 import { splitSentences } from "@/engine";
-import { countChars, speedFlag, warmupWords, type StoredText } from "@/engine";
+import {
+  countChars,
+  speedFlag,
+  syllables,
+  warmupWords,
+  type StoredText,
+  type TextLang,
+} from "@/engine";
 
 /**
  * The reading screen.
  *
  * Three jobs, in order of how much they matter: measure the time honestly, be
  * comfortable to read from, and get out of the way. The controls are
- * deliberately few — font size and a pause — because every extra button is one
+ * deliberately few — a pause and one menu — because every extra button is one
  * more thing a seven-year-old can press instead of reading.
  */
 export function ReadScreen() {
@@ -58,8 +57,12 @@ export function ReadScreen() {
   const canReadAloud = recorder.phase !== "unsupported" && isAiConfigured();
   const aloud = settings.readingMode === "aloud" && canReadAloud;
 
-  const [text, setText] = useState<StoredText | null>(null);
+  const [found, setFound] = useState<StoredText | "missing" | null>(null);
+  const text = found === "missing" ? null : found;
   const [starting, setStarting] = useState(false);
+  const speak = useSpeaker(text?.lang ?? "uk");
+  /** The leave dialog only restarts a clock that it stopped itself. */
+  const pausedByDialog = useRef(false);
 
   /**
    * The finger-under-the-line, for a child who keeps losing their place.
@@ -73,7 +76,7 @@ export function ReadScreen() {
 
   useEffect(() => {
     if (!textId) return;
-    void getText(textId).then(setText);
+    void getText(textId).then((loaded) => setFound(loaded ?? "missing"));
   }, [textId]);
 
   /**
@@ -132,6 +135,13 @@ export function ReadScreen() {
     [settings.fontScale, settings.lineHeight],
   );
 
+  const { pause: pauseRecording, resume: resumeRecording } = recorder;
+  useEffect(() => {
+    if (timer.phase === "paused") pauseRecording();
+    if (timer.phase === "running") resumeRecording();
+  }, [timer.phase, pauseRecording, resumeRecording]);
+
+  if (found === "missing") return <NotFound />;
   if (!text) return null;
 
   const finish = async () => {
@@ -202,11 +212,11 @@ export function ReadScreen() {
             </Link>
           </Button>
           <h1 className="min-w-0 flex-1 truncate font-display text-xl font-bold">{text.title}</h1>
-          <QuickToggles settings={settings} update={update} />
+          <ReaderMenu settings={settings} update={update} />
         </header>
 
         <Card>
-          <CardContent className="flex flex-col items-center gap-6 py-12 text-center">
+          <CardContent className="flex flex-col items-center gap-6 py-6 text-center">
             <p className="font-display text-3xl font-bold">{t("ready")}</p>
             <p className="text-muted-foreground">
               {t("wordsCount", { count: text.wordCount })} ·{" "}
@@ -237,16 +247,10 @@ export function ReadScreen() {
                 <p className="text-sm text-muted-foreground">{t("warmupTitle")}</p>
                 <div className="flex flex-wrap justify-center gap-2">
                   {warmup.map((word) => (
-                    <span
-                      key={word}
-                      className="rounded-lg bg-muted px-3 py-2 font-display text-xl"
-                      lang={text.lang}
-                      data-dyslexic={settings.dyslexicFont || undefined}
-                    >
-                      {word}
-                    </span>
+                    <WarmupWord key={word} word={word} lang={text.lang} speak={speak} />
                   ))}
                 </div>
+                {speak && <p className="text-sm text-muted-foreground">{t("sayWord")}</p>}
               </div>
             )}
 
@@ -269,70 +273,63 @@ export function ReadScreen() {
 
   // ─── Reading ────────────────────────────────────────────────────────────
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-4 p-4">
-      <header className="flex items-center justify-between gap-2">
+    <div className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-4 px-4 pb-8">
+      {/* No clock on screen. It is running, but a child who can see it reads
+          against it, and then the number measures the racing. */}
+      <header className="sticky top-0 z-20 -mx-4 flex items-center justify-between gap-2 border-b border-border/60 bg-background/95 px-4 py-2 backdrop-blur">
         {/* No session exists yet while the clock is running, so leaving costs
             nothing but the time — nothing half-recorded is left behind. */}
-        <LeaveButton onLeave={() => navigate("/", { replace: true })} />
-        <span
-          className="font-mono text-lg tabular-nums text-muted-foreground"
-          role="timer"
-          aria-label={t("speed")}
-        >
-          {formatDuration(timer.elapsedMs)}
-        </span>
+        <LeaveButton
+          onLeave={() => navigate("/", { replace: true })}
+          onOpenChange={(open) => {
+            if (open) {
+              pausedByDialog.current = timer.phase === "running";
+              timer.pause();
+            } else if (pausedByDialog.current) {
+              pausedByDialog.current = false;
+              timer.resume();
+            }
+          }}
+        />
 
         <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-pressed={pen}
-            aria-label={t("draw")}
-            title={t("draw")}
-            className={pen ? "text-primary" : "text-muted-foreground"}
-            onClick={() => setPen((current) => !current)}
-          >
-            <Highlighter />
-          </Button>
+          {aloud && recorder.phase === "recording" && timer.phase === "running" && (
+            <Mic
+              className="mx-2 size-5 animate-pulse text-wrong"
+              role="img"
+              aria-label={t("listening")}
+            />
+          )}
+          {/* Turned on from the menu, but turned off here: while it is on the
+              page does not scroll, and the way out of that has to be in sight. */}
           {hasInk && (
             <Button
               variant="ghost"
               size="icon"
               aria-label={t("drawClear")}
-              title={t("drawClear")}
               onClick={() => canvas.current?.clear()}
             >
               <Eraser />
             </Button>
           )}
-          <QuickToggles settings={settings} update={update} />
-          {aloud && recorder.phase === "recording" && (
-            <Mic className="size-4 animate-pulse text-wrong" aria-label={t("listening")} />
+          {pen && (
+            <Button size="icon" aria-pressed aria-label={t("draw")} onClick={() => setPen(false)}>
+              <Highlighter />
+            </Button>
           )}
           <Button
             variant="ghost"
             size="icon"
-            aria-label="−"
-            onClick={() => update({ fontScale: settings.fontScale - 0.125 })}
-          >
-            <Minus />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="+"
-            onClick={() => update({ fontScale: settings.fontScale + 0.125 })}
-          >
-            <Plus />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={timer.phase === "paused" ? t("resume") : t("readingPaused")}
+            aria-label={timer.phase === "paused" ? t("resume") : t("pauseReading")}
             onClick={timer.phase === "paused" ? timer.resume : timer.pause}
           >
             {timer.phase === "paused" ? <Play /> : <Pause />}
           </Button>
+          <ReaderMenu
+            settings={settings}
+            update={update}
+            pen={{ on: pen, toggle: () => setPen((current) => !current) }}
+          />
         </div>
       </header>
 
@@ -349,37 +346,76 @@ export function ReadScreen() {
           </CardContent>
         </Card>
       ) : (
-        <div className="relative">
-          <article
-            className="whitespace-pre-wrap font-sans"
-            style={readingStyle}
-            lang={text.lang}
-            data-dyslexic={settings.dyslexicFont || undefined}
-          >
-            {text.body}
-          </article>
-          {/* Keyed on everything that reflows the text: a new key is a new
-              canvas, which is the simplest possible wipe and the only one that
-              cannot leave a mark pointing at the wrong word. */}
-          <ReadingCanvas
-            key={`${settings.fontScale}-${settings.lineHeight}-${String(settings.dyslexicFont)}`}
-            active={pen}
-            handle={canvas}
-            onInk={setHasInk}
-          />
-        </div>
-      )}
+        <>
+          <div className="relative">
+            <article
+              className="font-sans whitespace-pre-wrap"
+              style={readingStyle}
+              lang={text.lang}
+              data-dyslexic={settings.dyslexicFont || undefined}
+            >
+              {text.body}
+            </article>
+            {/* Keyed on everything that reflows the text: a new key is a new
+                canvas, which is the simplest possible wipe and the only one that
+                cannot leave a mark pointing at the wrong word. */}
+            <ReadingCanvas
+              key={`${settings.fontScale}-${settings.lineHeight}-${String(settings.dyslexicFont)}`}
+              active={pen}
+              handle={canvas}
+              onInk={setHasInk}
+            />
+          </div>
 
-      <div className="sticky bottom-4 mt-auto pt-4">
-        <Button
-          size="lg"
-          className="h-16 w-full text-xl"
-          disabled={starting}
-          onClick={() => void finish()}
-        >
-          {t("iHaveRead")}
-        </Button>
-      </div>
+          {/* After the last word, not floating over the text: reaching it means
+              having got there, and it covers no line on the way. */}
+          <Button
+            size="lg"
+            className="mt-6 h-16 w-full text-xl"
+            disabled={starting}
+            onClick={() => void finish()}
+          >
+            {t("iHaveRead")}
+          </Button>
+        </>
+      )}
     </div>
+  );
+}
+
+/** A hard word, taken apart into syllables and said out loud on a tap. */
+function WarmupWord({
+  word,
+  lang,
+  speak,
+}: {
+  word: string;
+  lang: TextLang;
+  speak: ((word: string) => void) | null;
+}) {
+  const shown = (
+    <>
+      <span className="sr-only">{word}</span>
+      <span aria-hidden>{syllables(word, lang).join("·")}</span>
+    </>
+  );
+  const look = "flex min-h-14 items-center gap-2 rounded-2xl bg-muted px-4 text-xl font-semibold";
+  if (!speak) {
+    return (
+      <span className={look} lang={lang}>
+        {shown}
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={`${look} outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50`}
+      lang={lang}
+      onClick={() => speak(word)}
+    >
+      {shown}
+      <Volume2 className="size-5 text-primary" aria-hidden />
+    </button>
   );
 }

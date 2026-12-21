@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, Check, Copy, Download, Loader2, Share2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { NotFound } from "@/components/NotFound";
 import { useI18n } from "@/i18n/useI18n";
 import { getText, listQuestionSets } from "@/data/repositories";
 import { useSettings } from "@/settings/useSettings";
@@ -40,12 +41,13 @@ function ShareBody() {
   const [encoded, setEncoded] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [empty, setEmpty] = useState(false);
+  const [missing, setMissing] = useState(false);
 
   useEffect(() => {
     if (!textId) return;
     void (async () => {
       const loaded = await getText(textId);
-      if (!loaded) return;
+      if (!loaded) return setMissing(true);
       setText(loaded);
 
       /**
@@ -81,6 +83,7 @@ function ShareBody() {
     })();
   }, [textId, settings]);
 
+  if (missing) return <NotFound />;
   if (!text) return null;
 
   const link = encoded ? packLink(window.location.origin, encoded) : null;

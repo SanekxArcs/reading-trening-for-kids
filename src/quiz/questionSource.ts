@@ -43,7 +43,7 @@ import { aiContext, requestQuestions } from "@/ai/service";
  */
 
 /** Bumped whenever the offline generator changes shape, so old sets are re-made. */
-const LOCAL_VERSION = "v1";
+const LOCAL_VERSION = "v2";
 
 export interface QuestionSource {
   cacheKey: string;

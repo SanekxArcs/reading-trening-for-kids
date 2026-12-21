@@ -25,8 +25,8 @@
   --popover: oklch(0.995 0.005 320);
   --popover-foreground: oklch(0.3 0.045 300);
 
-  /* White on this is about 5:1 — pastel surfaces, a readable button. */
-  --primary: oklch(0.6 0.15 295);
+  /* White on this is 5.4:1 — pastel surfaces, a readable button. */
+  --primary: oklch(0.53 0.15 295);
   --primary-foreground: oklch(0.99 0.005 300);
   --secondary: oklch(0.95 0.04 195);
   --secondary-foreground: oklch(0.38 0.07 220);
@@ -48,13 +48,12 @@
     quiz shows "correct" in words and colour both — so they are the readable
     version of each hue, and the pastel version is the same token at low alpha.
   */
-  --correct: oklch(0.55 0.13 155);
+  --correct: oklch(0.5 0.13 155);
   --correct-foreground: oklch(0.99 0.01 150);
-  --wrong: oklch(0.57 0.18 22);
+  --wrong: oklch(0.52 0.18 22);
   --wrong-foreground: oklch(0.99 0.01 20);
-  --combo: oklch(0.62 0.14 65);
+  --combo: oklch(0.52 0.12 65);
   --combo-foreground: oklch(0.99 0.01 60);
-  --streak-bad: oklch(0.55 0.18 12);
 
   /* Single-series charts throughout, so there is no categorical adjacency to
      clear; each step was checked against the surface it sits on. */
@@ -113,7 +112,6 @@
   --wrong: oklch(0.72 0.16 22);
   --combo: oklch(0.82 0.13 75);
   --combo-foreground: oklch(0.22 0.05 60);
-  --streak-bad: oklch(0.65 0.17 12);
 
   --chart-series: oklch(0.76 0.12 297);
   --chart-grid: oklch(0.36 0.03 300);
@@ -160,7 +158,6 @@
   --color-wrong-foreground: var(--wrong-foreground);
   --color-combo: var(--combo);
   --color-combo-foreground: var(--combo-foreground);
-  --color-streak-bad: var(--streak-bad);
 
   --color-chart-series: var(--chart-series);
   --color-chart-grid: var(--chart-grid);
@@ -174,7 +171,7 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 8px);
 
-  --font-display: "Baloo 2", "Fredoka", system-ui, sans-serif;
+  --font-display: "Comfortaa", system-ui, sans-serif;
   --font-sans: "Nunito", system-ui, sans-serif;
 }
 

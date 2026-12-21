@@ -2,6 +2,7 @@ import {
   gradeLocally,
   normalize,
   similarity,
+  ORDER_SEPARATOR,
   QUESTION_TYPES,
   type Question,
   type QuestionTier,
@@ -131,6 +132,33 @@ export function validateQuestionSet(
       sentenceIndex >= sentences.length
     ) {
       return drop(`sentenceIndex ${String(sentenceIndex)} out of range`, prompt);
+    }
+
+    /**
+     * An ordering question, which only ever arrives in a shared pack.
+     *
+     * Its proof is the text itself: every event has to be a sentence of it, in
+     * the order given. The answer is rebuilt from the events, not trusted.
+     */
+    if (Array.isArray(entry["items"])) {
+      const items = entry["items"].map(asString);
+      const at = items.map((text) => sentences.findIndex((sentence) => sentence.text === text));
+      const inOrder = at.every((place, i) => place >= 0 && (i === 0 || place > (at[i - 1] ?? 0)));
+      if (items.length < 3 || !inOrder) return drop("events do not match the text", prompt);
+      const answer = items.join(ORDER_SEPARATOR);
+      questions.push({
+        id: `q${index}-${sentenceIndex}`,
+        type,
+        tier,
+        sentenceIndex,
+        prompt,
+        canonicalAnswer: answer,
+        acceptableAnswers: [answer],
+        gradingMode: "exact-ish",
+        items,
+        rationale: asString(entry["rationale"]),
+      });
+      return;
     }
 
     const canonicalAnswer = asString(entry["canonicalAnswer"]).replace(/[.!?…]+$/u, "");

@@ -3,27 +3,35 @@ import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { useI18n } from "@/i18n/useI18n";
 import { AppShell } from "@/components/AppShell";
-import { LANG_LABELS, LANGS } from "@/i18n/translations";
+import { LANG_LABELS, LANGS, type TranslationKey } from "@/i18n/translations";
 import { useTheme, type Theme } from "@/lib/useTheme";
 import { isSpeechSupported } from "@/voice/useSpeech";
 import { useSettings } from "./useSettings.ts";
 import { ApiKeyCard } from "./ApiKeyCard.tsx";
+import { BackupCard } from "./BackupCard.tsx";
+import { ChildrenCard } from "./ChildrenCard.tsx";
+import { PinCard } from "./PinCard.tsx";
 import { UsageCard } from "./UsageCard.tsx";
 import { PinGate } from "./PinGate.tsx";
 import { CHILD_LEVELS, LEVEL_KEYS } from "./levelLabels.ts";
 
 const THEMES: readonly Theme[] = ["light", "dark", "system"];
+const THEME_LABELS: Record<Theme, TranslationKey> = {
+  light: "themeLight",
+  dark: "themeDark",
+  system: "themeSystem",
+};
 const THEME_ICONS: Record<Theme, string> = { light: "☀️", dark: "🌙", system: "💻" };
 
 /**
  * Settings, behind the parent PIN.
  *
- * Everything here belongs to a grown-up: the API key, the reading level, the
- * modes. The usage meter and the daily cap arrive with the request queue in
- * phase 6.
+ * Everything here belongs to a grown-up: who reads, at what level and towards
+ * what goal, the API key, and the only copy of the family's data.
  */
 export function SettingsScreen() {
   // Everything below belongs to the parent, starting with the API key.
@@ -50,8 +58,7 @@ function SettingsBody() {
         <h1 className="font-display text-2xl font-bold">{t("settings")}</h1>
       </header>
 
-      <ApiKeyCard />
-      <UsageCard />
+      <ChildrenCard />
 
       <Card>
         <CardHeader>
@@ -99,6 +106,13 @@ function SettingsBody() {
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">
           <Button
+            variant={settings.answerMode === "choice" ? "default" : "outline"}
+            aria-pressed={settings.answerMode === "choice"}
+            onClick={() => update({ answerMode: "choice" })}
+          >
+            {t("answerModeChoice")}
+          </Button>
+          <Button
             variant={settings.answerMode === "type" ? "default" : "outline"}
             aria-pressed={settings.answerMode === "type"}
             onClick={() => update({ answerMode: "type" })}
@@ -120,7 +134,59 @@ function SettingsBody() {
       </Card>
 
       <Card>
-        <CardContent className="flex flex-col gap-4 py-4">
+        <CardContent className="flex flex-col gap-6">
+          <ToggleRow
+            id="goal"
+            label={t("goalTitle")}
+            checked={settings.goalEnabled}
+            onChange={(goalEnabled) => update({ goalEnabled })}
+          />
+          {settings.goalEnabled && (
+            <div className="flex flex-col gap-3">
+              <SliderRow
+                label={t("goalTitle")}
+                shown={t("goalShare", { count: settings.goalPercent })}
+                value={settings.goalPercent}
+                min={20}
+                max={100}
+                step={5}
+                onChange={(goalPercent) => update({ goalPercent })}
+              />
+              <p className="text-sm text-muted-foreground">{t("goalHelp")}</p>
+            </div>
+          )}
+          <SliderRow
+            label={t("maxQuestionsTitle")}
+            shown={String(settings.maxQuestions)}
+            value={settings.maxQuestions}
+            min={3}
+            max={30}
+            step={1}
+            onChange={(maxQuestions) => update({ maxQuestions })}
+          />
+          <SliderRow
+            label={t("textSize")}
+            shown={`${Math.round(settings.fontScale * 100)}%`}
+            value={settings.fontScale}
+            min={0.875}
+            max={3}
+            step={0.125}
+            onChange={(fontScale) => update({ fontScale })}
+          />
+          <SliderRow
+            label={t("lineSpacing")}
+            shown={settings.lineHeight.toFixed(1)}
+            value={settings.lineHeight}
+            min={1.2}
+            max={3}
+            step={0.1}
+            onChange={(lineHeight) => update({ lineHeight })}
+          />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="flex flex-col gap-4">
           <ToggleRow
             id="warmup"
             label={t("warmup")}
@@ -167,7 +233,10 @@ function SettingsBody() {
       </Card>
 
       <Card>
-        <CardContent className="flex flex-wrap gap-2 py-4">
+        <CardHeader>
+          <CardTitle>{t("themeTitle")}</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-wrap gap-2">
           {THEMES.map((option) => (
             <Button
               key={option}
@@ -176,12 +245,49 @@ function SettingsBody() {
               onClick={() => setTheme(option)}
             >
               <span aria-hidden>{THEME_ICONS[option]}</span>
-              {option}
+              {t(THEME_LABELS[option])}
             </Button>
           ))}
         </CardContent>
       </Card>
+
+      <ApiKeyCard />
+      <UsageCard />
+      <BackupCard />
+      <PinCard />
     </AppShell>
+  );
+}
+
+function SliderRow({
+  label,
+  shown,
+  value,
+  onChange,
+  ...range
+}: {
+  label: string;
+  /** The value as a person would say it. */
+  shown: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-baseline justify-between gap-4 text-sm font-medium">
+        <span>{label}</span>
+        <span className="tabular-nums">{shown}</span>
+      </div>
+      <Slider
+        {...range}
+        label={label}
+        value={[value]}
+        onValueChange={([next]) => next !== undefined && onChange(next)}
+      />
+    </div>
   );
 }
 

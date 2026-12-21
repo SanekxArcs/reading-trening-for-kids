@@ -5,13 +5,12 @@ import { ReadScreen } from "./read/ReadScreen.tsx";
 import { QuizScreen } from "./quiz/QuizScreen.tsx";
 import { ResultScreen } from "./result/ResultScreen.tsx";
 import { useTheme } from "./lib/useTheme.ts";
+import { useProfiles } from "./lib/profiles.ts";
 
 /**
- * The parent screens are loaded on demand and land in their own bundle chunk.
- *
- * Same reasoning as the math app's parent dashboard: a child's install should
- * never download the settings screen — which is where the API key will live —
- * and the service worker is configured not to precache that chunk either.
+ * The screens a child does not open every evening are loaded on demand, so the
+ * library appears sooner. The service worker fetches them in the background,
+ * and everything still opens without a network.
  */
 const SettingsScreen = lazy(() =>
   import("./settings/SettingsScreen.tsx").then((m) => ({ default: m.SettingsScreen })),
@@ -21,6 +20,9 @@ const AddTextScreen = lazy(() =>
 );
 const ProgressScreen = lazy(() =>
   import("./progress/ProgressScreen.tsx").then((m) => ({ default: m.ProgressScreen })),
+);
+const EditTextScreen = lazy(() =>
+  import("./library/EditTextScreen.tsx").then((m) => ({ default: m.EditTextScreen })),
 );
 const QuestionReviewScreen = lazy(() =>
   import("./library/QuestionReviewScreen.tsx").then((m) => ({ default: m.QuestionReviewScreen })),
@@ -36,12 +38,16 @@ export default function App() {
   // Mounted once, at the root: the theme must be applied before any screen
   // paints, and re-applied when the OS flips at dusk.
   useTheme();
+  const { active } = useProfiles();
 
   return (
-    <Suspense fallback={null}>
+    // Keyed on the child: switching has to forget everything a screen had read
+    // about the last one, settings included.
+    <Suspense key={active.id} fallback={null}>
       <Routes>
         <Route path="/" element={<HomeScreen />} />
         <Route path="/add" element={<AddTextScreen />} />
+        <Route path="/edit/:textId" element={<EditTextScreen />} />
         <Route path="/review/:textId" element={<QuestionReviewScreen />} />
         <Route path="/share/:textId" element={<ShareScreen />} />
         <Route path="/import" element={<ImportScreen />} />

@@ -75,7 +75,7 @@ describe("useQuiz", () => {
 
     answer(result, "щось зовсім інше");
     expect(result.current.state.answers[0]?.verdict).toBe("unsure");
-    expect(result.current.state.score.rawPoints).toBe(0);
+    expect(result.current.state.score.points).toBe(0);
     expect(result.current.state.score.wrong).toBe(0);
     expect(result.current.state.score.correct).toBe(0);
     vi.useRealTimers();
@@ -90,7 +90,7 @@ describe("useQuiz", () => {
 
     expect(result.current.state.answers[0]?.verdict).toBe("correct");
     expect(result.current.state.answers[0]?.usedHint).toBe(true);
-    expect(result.current.state.score.rawPoints).toBe(0);
+    expect(result.current.state.score.points).toBe(0);
     expect(result.current.state.score.correct).toBe(1);
     vi.useRealTimers();
   });
@@ -128,7 +128,7 @@ describe("useQuiz", () => {
 
     answer(result, "лисиця");
     expect(result.current.state.answers[0]?.usedHint).toBe(true);
-    expect(result.current.state.score.rawPoints).toBe(0);
+    expect(result.current.state.score.points).toBe(0);
     vi.useRealTimers();
   });
 
@@ -160,6 +160,39 @@ describe("useQuiz", () => {
 
     expect(result.current.state.answers).toHaveLength(1);
     vi.useRealTimers();
+  });
+
+  it("waits on a wrong answer until the child moves on", () => {
+    vi.useFakeTimers();
+    const { result } = setup([question("a"), question("b")]);
+
+    answer(result, "будинок");
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(result.current.state.phase).toBe("revealed");
+
+    act(() => result.current.next());
+    expect(result.current.question?.id).toBe("b");
+    vi.useRealTimers();
+  });
+
+  it("does not take an empty box for an answer, but does take 'I don't know'", () => {
+    const { result } = setup([question("a"), question("b")]);
+
+    act(() => result.current.setTyped("  "));
+    act(() => result.current.submit());
+    expect(result.current.state.answers).toHaveLength(0);
+
+    act(() => result.current.skip());
+    expect(result.current.state.answers[0]?.verdict).toBe("incorrect");
+    expect(result.current.state.answers[0]?.given).toBe("");
+  });
+
+  it("settles a tapped option on the spot, even for an open question", () => {
+    const open = question("a", { gradingMode: "semantic" });
+    const { result } = setup([open, question("b")]);
+
+    act(() => result.current.submit("журавель"));
+    expect(result.current.state.answers[0]?.verdict).toBe("incorrect");
   });
 
   it("finishes once, with every answer", () => {

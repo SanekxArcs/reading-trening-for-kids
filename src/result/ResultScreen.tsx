@@ -1,19 +1,28 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Check, HelpCircle, Home, Sparkles, ThumbsDown, ThumbsUp, X } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  HelpCircle,
+  Home,
+  RotateCcw,
+  Sparkles,
+  ThumbsDown,
+  ThumbsUp,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { NotFound } from "@/components/NotFound";
+import { Stat } from "@/components/Stat";
 import { useI18n } from "@/i18n/useI18n";
-import {
-  getSession,
-  getText,
-  listAnswers,
-  listSessions,
-  overrideVerdict,
-} from "@/data/repositories";
+import { getSession, getText, listAllSessions, listAnswers, listTexts } from "@/data/repositories";
 import type { StoredAnswer, StoredSession } from "@/data/db";
 import { celebrateWin } from "@/lib/celebrate";
 import { playSound } from "@/lib/sound";
+import { nextText } from "@/library/nextText";
+import { settleAnswer } from "@/quiz/settleAnswer";
+import { PinGate } from "@/settings/PinGate";
 import { useSettings } from "@/settings/useSettings";
 import {
   displayPercent,
@@ -28,6 +37,7 @@ interface Loaded {
   text: StoredText;
   answers: StoredAnswer[];
   previous: StoredSession | null;
+  next: StoredText | null;
 }
 
 /**
@@ -42,7 +52,9 @@ export function ResultScreen() {
   const { t } = useI18n();
   const { settings } = useSettings();
   const { sessionId } = useParams<{ sessionId: string }>();
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [loaded, setLoaded] = useState<Loaded | "missing" | null>(null);
+  /** A grown-up is going through the answers nobody could judge. */
+  const [checking, setChecking] = useState(false);
 
   /**
    * The celebration, once per opening of this result.
@@ -51,7 +63,7 @@ export function ResultScreen() {
    * evening from the progress list celebrates it again — and so a result can
    * never congratulate a child for a goal they did not actually reach.
    */
-  const reached = loaded?.session.goalReached === true;
+  const reached = loaded !== null && loaded !== "missing" && loaded.session.goalReached === true;
   useEffect(() => {
     if (!reached) return;
     celebrateWin();
@@ -62,43 +74,40 @@ export function ResultScreen() {
     if (!sessionId) return;
     void (async () => {
       const session = await getSession(sessionId);
-      if (!session) return;
-      const [text, answers, all] = await Promise.all([
+      if (!session) return setLoaded("missing");
+      const [text, answers, all, texts] = await Promise.all([
         getText(session.textId),
         listAnswers(session.id),
-        listSessions(session.textId),
+        listAllSessions(),
+        listTexts(),
       ]);
-      if (!text) return;
+      if (!text) return setLoaded("missing");
 
       // The most recent finished session before this one, for the comparison.
       const previous =
         all
           .filter(
-            (other) => other.id !== session.id && other.finishedAt !== null && other.speedCounts,
+            (other) =>
+              other.textId === text.id &&
+              other.startedAt < session.startedAt &&
+              other.finishedAt !== null &&
+              other.speedCounts,
           )
           .toSorted((a, b) => b.startedAt - a.startedAt)[0] ?? null;
 
-      setLoaded({ session, text, answers, previous });
+      setLoaded({ session, text, answers, previous, next: nextText(texts, all, text.id) });
     })();
   }, [sessionId]);
 
-  const settle = async (answerId: string, verdict: "correct" | "incorrect") => {
-    await overrideVerdict(answerId, verdict);
-    setLoaded((current) =>
-      current
-        ? {
-            ...current,
-            answers: current.answers.map((answer) =>
-              answer.id === answerId ? { ...answer, verdict, judgedBy: "parent" } : answer,
-            ),
-          }
-        : current,
-    );
-  };
-
   if (!loaded) return null;
+  if (loaded === "missing") return <NotFound />;
 
-  const { session, text, answers, previous } = loaded;
+  const { session, text, answers, previous, next } = loaded;
+
+  const settle = async (answerId: string, verdict: "correct" | "incorrect") => {
+    const settled = await settleAnswer(session, answers, answerId, verdict);
+    setLoaded({ ...loaded, ...settled });
+  };
   const sentences = splitSentences(text.body, text.lang);
 
   const metrics = sessionMetrics({
@@ -117,10 +126,12 @@ export function ResultScreen() {
     : null;
   const delta = previousWpm === null || !metrics.speedCounts ? null : wpm - previousWpm;
 
-  return (
+  const pending = answers.some((answer) => answer.verdict === "unsure");
+
+  const page = (
     <div className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col gap-6 p-4">
-      <header className="flex items-center justify-between">
-        <h1 className="font-display text-2xl font-bold">{text.title}</h1>
+      <header className="flex items-center justify-between gap-2">
+        <h1 className="min-w-0 font-display text-2xl font-bold">{text.title}</h1>
         <Button asChild variant="ghost" size="icon" aria-label={t("library")}>
           <Link to="/">
             <Home />
@@ -128,19 +139,21 @@ export function ResultScreen() {
         </Button>
       </header>
 
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
         <Stat label={t("comprehension")} value={percent === null ? "—" : `${percent}%`} />
         <Stat
           label={t("speed")}
-          value={metrics.speedCounts ? t("wordsPerMinute", { count: wpm }) : "—"}
+          value={metrics.speedCounts ? String(wpm) : "—"}
+          unit={metrics.speedCounts ? t("wpmUnit") : undefined}
         />
         <Stat
           label={t("effectiveSpeed")}
           value={
             metrics.speedCounts && percent !== null
-              ? t("wordsPerMinute", { count: displayRate(metrics.effectiveWpm) })
+              ? String(displayRate(metrics.effectiveWpm))
               : "—"
           }
+          unit={metrics.speedCounts && percent !== null ? t("wpmUnit") : undefined}
           highlight
         />
       </div>
@@ -151,7 +164,8 @@ export function ResultScreen() {
         <div className="grid grid-cols-2 gap-3">
           <Stat
             label={`${t("speed")} · ${t("readingModeAloud")}`}
-            value={t("wordsPerMinute", { count: displayRate(session.oralWpm) })}
+            value={String(displayRate(session.oralWpm))}
+            unit={t("wpmUnit")}
           />
           <Stat
             label={`${t("comprehension")} · ${t("readingModeAloud")}`}
@@ -189,7 +203,7 @@ export function ResultScreen() {
 
       {!metrics.speedCounts && (
         <p className="rounded-lg bg-muted p-3 text-center text-sm text-muted-foreground">
-          {t("readTooFast")}
+          {metrics.speed === "too_slow" ? t("readTooSlow") : t("readTooFast")}
         </p>
       )}
 
@@ -203,7 +217,8 @@ export function ResultScreen() {
 
       <ul className="flex flex-col gap-3">
         {answers.map((answer) => {
-          const sentence = sentences[answer.question.sentenceIndex]?.text ?? "";
+          // The copy kept with the answer, because the text may have been edited.
+          const sentence = answer.sentence ?? sentences[answer.question.sentenceIndex]?.text ?? "";
           return (
             <li key={answer.id}>
               <Card>
@@ -223,22 +238,29 @@ export function ResultScreen() {
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="text-sm text-muted-foreground">{t("grownUpWillCheck")}</p>
                       {/* The override, and the only place a verdict is ever
-                          changed by hand. Every press here is also a case worth
-                          adding to the matcher's fixture table. */}
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void settle(answer.id, "correct")}
-                      >
-                        <ThumbsUp />
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void settle(answer.id, "incorrect")}
-                      >
-                        <ThumbsDown />
-                      </Button>
+                          changed by hand — by a grown-up, past the PIN, or every
+                          answer would turn out to be right. */}
+                      {checking && (
+                        <>
+                          <p className="w-full text-sm">
+                            {t("correctAnswerIs", { answer: answer.question.canonicalAnswer })}
+                          </p>
+                          <Button
+                            variant="outline"
+                            onClick={() => void settle(answer.id, "correct")}
+                          >
+                            <ThumbsUp />
+                            {t("markCorrect")}
+                          </Button>
+                          <Button
+                            variant="outline"
+                            onClick={() => void settle(answer.id, "incorrect")}
+                          >
+                            <ThumbsDown />
+                            {t("markWrong")}
+                          </Button>
+                        </>
+                      )}
                     </div>
                   ) : (
                     answer.verdict !== "correct" && (
@@ -248,7 +270,7 @@ export function ResultScreen() {
                     )
                   )}
 
-                  {sentence && (
+                  {sentence && !answer.question.items && (
                     <p className="rounded-md bg-muted p-2 text-sm" lang={text.lang}>
                       {t("fromSentence", { sentence })}
                     </p>
@@ -260,39 +282,46 @@ export function ResultScreen() {
         })}
       </ul>
 
-      <Button asChild size="lg" className="mt-auto h-14">
-        <Link to={`/read/${text.id}`}>{t("startReading")}</Link>
-      </Button>
+      <div className="mt-auto flex flex-col gap-3">
+        {pending && !checking && (
+          <Button variant="ghost" onClick={() => setChecking(true)}>
+            {t("checkForGrownUps")}
+          </Button>
+        )}
+        {next && (
+          <Button asChild size="lg" className="h-auto min-h-14 py-3 text-lg whitespace-normal">
+            <Link to={`/read/${next.id}`}>
+              {t("nextTextIs", { answer: next.title })}
+              <ArrowRight />
+            </Link>
+          </Button>
+        )}
+        <Button asChild size="lg" variant={next ? "outline" : "default"}>
+          <Link to={`/read/${text.id}`}>
+            <RotateCcw />
+            {t("readAgain")}
+          </Link>
+        </Button>
+      </div>
     </div>
   );
-}
 
-/**
- * One of the three numbers across the top.
- *
- * The highlighted one is effective speed, and it is the only one tinted: it is
- * the number the whole app is built around, and three equally loud tiles say
- * nothing about which to look at.
- */
-function Stat({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
-  return (
-    <Card className={highlight ? "border-primary/40 bg-primary/8" : undefined}>
-      <CardContent className="flex flex-col items-center gap-1 py-5 text-center">
-        <span className="text-xs text-muted-foreground">{label}</span>
-        <span
-          className={`font-display text-2xl font-bold tabular-nums ${highlight ? "text-primary" : ""}`}
-        >
-          {value}
-        </span>
-      </CardContent>
-    </Card>
-  );
+  return checking ? <PinGate onBack={() => setChecking(false)}>{page}</PinGate> : page;
 }
 
 function Verdict({ verdict }: { verdict: StoredAnswer["verdict"] }) {
+  const { t } = useI18n();
   if (verdict === "correct")
-    return <Check className="size-5 shrink-0 text-correct" aria-label="✓" />;
+    return (
+      <Check className="size-5 shrink-0 text-correct" role="img" aria-label={t("answerRight")} />
+    );
   if (verdict === "unsure")
-    return <HelpCircle className="size-5 shrink-0 text-muted-foreground" aria-label="?" />;
-  return <X className="size-5 shrink-0 text-wrong" aria-label="✗" />;
+    return (
+      <HelpCircle
+        className="size-5 shrink-0 text-muted-foreground"
+        role="img"
+        aria-label={t("grownUpWillCheck")}
+      />
+    );
+  return <X className="size-5 shrink-0 text-wrong" role="img" aria-label={t("answerWrong")} />;
 }

@@ -95,12 +95,20 @@ function sharesConsonants(
  */
 export function gradeLocally(
   question: Pick<Question, "acceptableAnswers" | "gradingMode"> &
-    Partial<Pick<Question, "requiredKeywords" | "canonicalAnswer">>,
+    Partial<Pick<Question, "requiredKeywords" | "canonicalAnswer" | "items">>,
   rawAnswer: string,
   lang: TextLang,
 ): LocalVerdict {
   if (isBlank(rawAnswer)) return { verdict: "incorrect", confidence: 1, reason: "blank" };
   if (isGiveUp(rawAnswer)) return { verdict: "incorrect", confidence: 1, reason: "gave-up" };
+
+  // Every order holds the same words, so an ordering answer is only ever right
+  // when it is right exactly.
+  if (question.items) {
+    return rawAnswer === question.acceptableAnswers[0]
+      ? { verdict: "correct", confidence: 1, reason: "exact" }
+      : { verdict: "incorrect", confidence: 1, reason: "no-overlap" };
+  }
 
   const given = prepare(rawAnswer, lang);
   const accepted = question.acceptableAnswers.map((answer) => prepare(answer, lang));

@@ -30,6 +30,13 @@ if (typeof window !== "undefined") {
   window.cancelAnimationFrame ??= ((id: number) =>
     window.clearTimeout(id)) as typeof window.cancelAnimationFrame;
 
+  // Radix measures its sliders with it. jsdom has no layout to measure.
+  window.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+
   // Vitest is not running with `globals: true`, so Testing Library's automatic
   // cleanup never registers itself. Without this, every render accumulates in
   // the document and queries start matching elements from earlier tests.

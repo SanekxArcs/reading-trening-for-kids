@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Home } from "lucide-react";
+import { Dialog } from "radix-ui";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { useI18n } from "@/i18n/useI18n";
 
 /**
@@ -16,38 +16,48 @@ import { useI18n } from "@/i18n/useI18n";
  * round that has been going for four minutes is not, and a seven-year-old taps
  * everything at the top of a screen at least once.
  */
-export function LeaveButton({ onLeave }: { onLeave: () => void }) {
+export function LeaveButton({
+  onLeave,
+  onOpenChange,
+}: {
+  onLeave: () => void;
+  /** So that the reading clock does not run while the question is on screen. */
+  onOpenChange?: (open: boolean) => void;
+}) {
   const { t } = useI18n();
-  const [armed, setArmed] = useState(false);
+  const [open, setOpen] = useState(false);
+
+  const change = (next: boolean) => {
+    setOpen(next);
+    onOpenChange?.(next);
+  };
 
   return (
-    <>
-      <Button variant="ghost" size="icon" aria-label={t("leave")} onClick={() => setArmed(true)}>
-        <Home />
-      </Button>
-
-      {armed && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-background/90 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t("leaveQuestion")}
+    <Dialog.Root open={open} onOpenChange={change}>
+      <Dialog.Trigger asChild>
+        <Button variant="ghost" size="icon" aria-label={t("leave")}>
+          <Home />
+        </Button>
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-background/90" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          className="fixed top-1/2 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-3xl border border-border bg-card px-6 py-8 text-center text-card-foreground shadow-xl outline-none"
         >
-          <Card className="w-full max-w-sm">
-            <CardContent className="flex flex-col gap-4 py-8 text-center">
-              <p className="font-display text-xl font-bold">{t("leaveQuestion")}</p>
-              {/* Staying is the bigger, default button: the common reason to be
-                  looking at this dialog is having opened it by accident. */}
-              <Button size="lg" className="h-14 text-lg" onClick={() => setArmed(false)}>
-                {t("leaveStay")}
-              </Button>
-              <Button variant="outline" onClick={onLeave}>
-                {t("leaveYes")}
-              </Button>
-            </CardContent>
-          </Card>
-        </div>
-      )}
-    </>
+          <Dialog.Title className="font-display text-xl font-bold">
+            {t("leaveQuestion")}
+          </Dialog.Title>
+          {/* Staying is the bigger, default button: the common reason to be
+              looking at this dialog is having opened it by accident. */}
+          <Button size="lg" className="text-lg" onClick={() => change(false)}>
+            {t("leaveStay")}
+          </Button>
+          <Button variant="outline" onClick={onLeave}>
+            {t("leaveYes")}
+          </Button>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

@@ -51,6 +51,7 @@ export async function setPin(pin: string): Promise<void> {
   const hash = await hashPin(pin, salt);
   try {
     localStorage.setItem(KEY, JSON.stringify({ hash, salt }));
+    markUnlocked();
   } catch {
     /* private mode — the lock will not survive a reload */
   }
@@ -88,7 +89,7 @@ export async function checkPin(pin: string): Promise<boolean> {
 }
 
 /** Unlock lives in sessionStorage, so closing the tab re-locks. */
-function markUnlocked(): void {
+export function markUnlocked(): void {
   try {
     sessionStorage.setItem(SESSION_KEY, String(Date.now() + UNLOCK_MS));
   } catch {
@@ -96,8 +97,11 @@ function markUnlocked(): void {
   }
 }
 
+/**
+ * Having no PIN is not the same as being unlocked: until a grown-up has been
+ * here, the first child to tap the gear would get to choose the PIN.
+ */
 export function isUnlocked(now = Date.now()): boolean {
-  if (!hasPin()) return true;
   try {
     const until = Number(sessionStorage.getItem(SESSION_KEY) ?? 0);
     return Number.isFinite(until) && until > now;

@@ -221,7 +221,7 @@ describe("generateFallbackQuestions", () => {
       count: 4,
       rng: seededRng(4),
     });
-    for (const question of out) {
+    for (const question of out.filter((item) => !item.items)) {
       expect(question.prompt).toContain("…");
       expect(question.prompt.toLocaleLowerCase()).not.toContain(question.canonicalAnswer);
     }

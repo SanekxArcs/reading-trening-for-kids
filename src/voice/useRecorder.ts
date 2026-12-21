@@ -60,6 +60,10 @@ export function useRecorder() {
   const chunks = useRef<Blob[]>([]);
   const startedAt = useRef(0);
   const stream = useRef<MediaStream | null>(null);
+  /** Time spent paused, and when the current pause began. */
+  const pausedMs = useRef(0);
+  const pausedAt = useRef<number | null>(null);
+  const mounted = useRef(true);
 
   /**
    * Releases the microphone.
@@ -73,11 +77,21 @@ export function useRecorder() {
     stream.current = null;
   }, []);
 
-  useEffect(() => release, [release]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      release();
+    };
+  }, [release]);
 
   useEffect(() => {
     if (phase !== "recording") return;
-    const handle = setInterval(() => setElapsedMs(Date.now() - startedAt.current), 500);
+    const handle = setInterval(() => {
+      if (pausedAt.current === null) {
+        setElapsedMs(Date.now() - startedAt.current - pausedMs.current);
+      }
+    }, 500);
     return () => clearInterval(handle);
   }, [phase]);
 
@@ -98,6 +112,12 @@ export function useRecorder() {
       return false;
     }
 
+    // Permission can be granted after the child has already gone home.
+    if (!mounted.current) {
+      release();
+      return false;
+    }
+
     chunks.current = [];
     const instance = new MediaRecorder(stream.current, {
       mimeType,
@@ -109,17 +129,44 @@ export function useRecorder() {
 
     recorder.current = instance;
     startedAt.current = Date.now();
+    pausedMs.current = 0;
     setElapsedMs(0);
     instance.start(1000);
+    // Paused while the browser was still asking about the microphone.
+    if (pausedAt.current !== null) {
+      pausedAt.current = startedAt.current;
+      instance.pause();
+    }
     setPhase("recording");
     return true;
+  }, [release]);
+
+  /**
+   * Stops listening while the reading is paused.
+   *
+   * What is said during a pause is said to somebody in the room, not read from
+   * the page. It must not be recorded, and must not be sent anywhere.
+   */
+  const pause = useCallback(() => {
+    if (pausedAt.current !== null) return;
+    pausedAt.current = Date.now();
+    if (recorder.current?.state === "recording") recorder.current.pause();
+  }, []);
+
+  const resume = useCallback(() => {
+    if (pausedAt.current === null) return;
+    pausedMs.current += Date.now() - pausedAt.current;
+    pausedAt.current = null;
+    if (recorder.current?.state === "paused") recorder.current.resume();
   }, []);
 
   const stop = useCallback(async (): Promise<Recording | null> => {
     const instance = recorder.current;
     if (!instance || phase !== "recording") return null;
 
-    const durationMs = Date.now() - startedAt.current;
+    const now = Date.now();
+    const stillPaused = pausedAt.current === null ? 0 : now - pausedAt.current;
+    const durationMs = now - startedAt.current - pausedMs.current - stillPaused;
 
     const blob = await new Promise<Blob>((resolve) => {
       instance.addEventListener(
@@ -162,6 +209,8 @@ export function useRecorder() {
     /** True once the recorder has been running longer than any real reading. */
     overLimit: elapsedMs > AUDIO_MAX_SECONDS * 1000,
     start,
+    pause,
+    resume,
     stop,
     cancel,
   };

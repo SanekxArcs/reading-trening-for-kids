@@ -2,19 +2,15 @@
 <html lang="uk">
   <head>
     <meta charset="UTF-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no"
-    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#8b7cf0" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 
     <!--
-      The two faces the design tokens have always named and the app has never
-      loaded: until now every screen fell back to system-ui, which is why it
-      looked like a form rather than like something made for a child.
+      Both faces have to cover Cyrillic. Baloo 2, which used to be here, does
+      not, so every Ukrainian heading quietly fell back to a system font.
 
       Cyrillic and latin-ext are both requested: the interface is Ukrainian and
       the texts are Polish as often as not. `display=swap` keeps the reading
@@ -25,7 +21,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700&family=Nunito:ital,wght@0,400;0,600;0,700;1,400&display=swap&subset=latin,latin-ext,cyrillic,cyrillic-ext"
+      href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@500;700&family=Nunito:ital,wght@0,400;0,600;0,700;1,400&display=swap&subset=latin,latin-ext,cyrillic,cyrillic-ext"
     />
     <title>Читайко</title>
   </head>

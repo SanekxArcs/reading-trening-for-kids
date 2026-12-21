@@ -62,6 +62,10 @@ export interface StoredSession {
   points?: number;
   bestStreak?: number;
   goalReached?: boolean;
+  /** Points this round was played to; null when goals were off. */
+  goalTarget?: number | null;
+  /** Which child read it. Absent on rounds from before there were profiles. */
+  profileId?: string;
   /** The level this round was played at, so an old result still reads right. */
   playerLevel?: number;
 }
@@ -78,6 +82,10 @@ export interface StoredAnswer {
   judgedBy: string;
   ms: number;
   usedHint: boolean;
+  /** Place in the round. Absent on answers saved before it was kept. */
+  order?: number;
+  /** The proving sentence, so editing the text cannot change an old result. */
+  sentence?: string;
   createdAt: number;
 }
 

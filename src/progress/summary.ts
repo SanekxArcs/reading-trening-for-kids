@@ -99,7 +99,10 @@ export function dailySeries(
  * that reads in the evening — the point of showing it is encouragement, and a
  * counter that resets while everyone is asleep discourages instead.
  */
-export function readingStreak(sessions: readonly SessionSummary[], now = new Date()): number {
+export function readingStreak(
+  sessions: readonly Pick<SessionSummary, "startedAt">[],
+  now = new Date(),
+): number {
   const days = new Set(sessions.map((session) => localDay(session.startedAt)));
   if (days.size === 0) return 0;
 

@@ -1,45 +1,44 @@
-import type { ReadingSettings } from "./types.ts";
+import { maxPoints } from "./scoring.ts";
+import type { QuestionTier, ReadingSettings } from "./types.ts";
 
-/** Each level asks for half again as many points as the one before. */
-const GROWTH = 1.5;
-
-/** The highest goal the dashboard can set, and so the highest a level can ask. */
-export const MAX_GOAL = 10000;
+/** Each level asks for this much more of the round than the one before. */
+const STEP_PERCENT = 5;
 
 /**
- * The goal a level plays to, rounded to a whole ten so the target on screen is
- * a number a child can read back — 450, not 449.9999999.
- */
-export function goalForLevel(baseGoal: number, level: number): number {
-  const steps = Math.max(0, Math.floor(level) - 1);
-  // Level 1 is the parent's number exactly as they typed it. Rounding it would
-  // quietly move a target a grown-up chose, and would make a small goal look
-  // like it had no level above it.
-  if (steps === 0) return Math.min(MAX_GOAL, baseGoal);
-  const raw = baseGoal * GROWTH ** steps;
-  return Math.min(MAX_GOAL, Math.round(raw / 10) * 10);
-}
-
-/**
- * The child's own progression, laid over whatever the parent configured.
+ * As much of a round as a level will ever ask for.
  *
- * Levels only ever ask for *more* than the parent's setting, never less, and
- * they touch nothing else: the texts, the questions and the level stay
- * exactly as the grown-up set them. Identity-stable at level 1, because the
- * game treats a new settings object as a settings change and starts a fresh
- * round when it sees one.
+ * Below a hundred on purpose: one mistake breaks the combo, so asking for
+ * everything would mean only a flawless round ever counts.
  */
-export function settingsForLevel(settings: ReadingSettings, level: number): ReadingSettings {
-  if (level <= 1 || !settings.goalEnabled) return settings;
-  return { ...settings, goalTarget: goalForLevel(settings.goalTarget, level) };
+export const MAX_LEVEL_PERCENT = 80;
+
+/**
+ * The share of a round a level plays to.
+ *
+ * Levels ask for more than the parent's setting, never less — so a parent who
+ * set the goal above the ceiling keeps exactly what they set.
+ */
+export function goalPercentForLevel(basePercent: number, level: number): number {
+  const steps = Math.max(0, Math.floor(level) - 1);
+  return Math.max(basePercent, Math.min(MAX_LEVEL_PERCENT, basePercent + steps * STEP_PERCENT));
 }
 
 /**
- * Whether there is a harder level left to offer. Once the goal has hit the
- * ceiling, the next level would play to the same target, and a "next level"
- * that changes nothing is a promise the game does not keep.
+ * The points this round is played to, or null when goals are off.
+ *
+ * A share of what these particular questions can give, not a fixed number. A
+ * fixed one could not be reached at all on a short text, and one that grew
+ * with every level ran past what any text could give by level five — a wall
+ * the child had no way of seeing.
  */
-export function hasNextLevel(settings: ReadingSettings, level: number): boolean {
-  if (!settings.goalEnabled) return false;
-  return goalForLevel(settings.goalTarget, level + 1) > goalForLevel(settings.goalTarget, level);
+export function roundTarget(
+  questions: readonly { tier: QuestionTier }[],
+  settings: Pick<ReadingSettings, "goalEnabled" | "goalPercent">,
+  level: number,
+): number | null {
+  const most = maxPoints(questions);
+  if (!settings.goalEnabled || most === 0) return null;
+  const share = (most * goalPercentForLevel(settings.goalPercent, level)) / 100;
+  // Down to a multiple of five: a number a child can read, and always reachable.
+  return Math.max(5, Math.floor(share / 5) * 5);
 }

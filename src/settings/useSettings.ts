@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { profileKey } from "@/lib/profiles";
 import { CHILD_LEVELS, DEFAULT_SETTINGS, type ChildLevel, type ReadingSettings } from "@/engine";
 
 const KEY = "read_master_settings";
@@ -39,13 +40,14 @@ export function parseSettings(raw: unknown): ReadingSettings {
   return {
     level: isLevel(input.level) ? input.level : DEFAULT_SETTINGS.level,
     readingMode: input.readingMode === "aloud" ? "aloud" : "silent",
-    answerMode: input.answerMode === "voice" ? "voice" : "type",
+    answerMode:
+      input.answerMode === "voice" || input.answerMode === "choice" ? input.answerMode : "type",
     adaptive: bool(input.adaptive, DEFAULT_SETTINGS.adaptive),
     warmupEnabled: bool(input.warmupEnabled, DEFAULT_SETTINGS.warmupEnabled),
     reviewQuestions: bool(input.reviewQuestions, DEFAULT_SETTINGS.reviewQuestions),
     maxQuestions: Math.round(num(input.maxQuestions, DEFAULT_SETTINGS.maxQuestions, 1, 30)),
     goalEnabled: bool(input.goalEnabled, DEFAULT_SETTINGS.goalEnabled),
-    goalTarget: Math.round(num(input.goalTarget, DEFAULT_SETTINGS.goalTarget, 10, 10_000)),
+    goalPercent: Math.round(num(input.goalPercent, DEFAULT_SETTINGS.goalPercent, 10, 100)),
     soundEnabled: bool(input.soundEnabled, DEFAULT_SETTINGS.soundEnabled),
     fontScale: num(input.fontScale, DEFAULT_SETTINGS.fontScale, 0.8, 3),
     lineHeight: num(input.lineHeight, DEFAULT_SETTINGS.lineHeight, 1.2, 3),
@@ -55,7 +57,7 @@ export function parseSettings(raw: unknown): ReadingSettings {
 
 export function readSettings(): ReadingSettings {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(profileKey(KEY));
     return raw === null ? DEFAULT_SETTINGS : parseSettings(JSON.parse(raw));
   } catch {
     // Private mode, or something that is not JSON at all.
@@ -75,7 +77,7 @@ export function useSettings(): {
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key === KEY) setSettings(readSettings());
+      if (event.key === profileKey(KEY)) setSettings(readSettings());
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
@@ -83,9 +85,15 @@ export function useSettings(): {
 
   const update = useCallback((patch: Partial<ReadingSettings>) => {
     setSettings((current) => {
-      const next = parseSettings({ ...current, ...patch });
+      // A child who is only starting to read is not going to type: choosing that
+      // level also chooses tapping, unless the same change says otherwise.
+      const tapping =
+        patch.level === "beginner" && current.level !== "beginner"
+          ? ({ answerMode: "choice" } as const)
+          : {};
+      const next = parseSettings({ ...current, ...tapping, ...patch });
       try {
-        localStorage.setItem(KEY, JSON.stringify(next));
+        localStorage.setItem(profileKey(KEY), JSON.stringify(next));
       } catch {
         /* private mode — the choice just will not survive a reload */
       }

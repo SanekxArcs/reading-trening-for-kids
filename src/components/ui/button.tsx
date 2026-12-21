@@ -17,17 +17,14 @@ const buttonVariants = cva(
         ghost: "hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50",
         link: "text-primary underline-offset-4 hover:underline",
       },
-      // Sized for a seven-year-old on a tablet, not for a mouse: every one of
-      // these is at least as tall as a fingertip is wide.
+      // Sized for a seven-year-old on a tablet, not for a mouse. `lg` and `icon`
+      // are 56px and are what a child gets; nothing is under 44px.
       size: {
-        default: "h-10 px-5 py-2 has-[>svg]:px-4",
-        xs: "h-7 gap-1 rounded-xl px-2.5 text-xs has-[>svg]:px-2 [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-9 gap-1.5 rounded-xl px-4 has-[>svg]:px-3",
-        lg: "h-12 px-7 text-base has-[>svg]:px-5",
-        icon: "size-10",
-        "icon-xs": "size-7 rounded-xl [&_svg:not([class*='size-'])]:size-3",
-        "icon-sm": "size-9",
-        "icon-lg": "size-11",
+        default: "h-12 px-5 py-2 has-[>svg]:px-4",
+        sm: "h-11 gap-1.5 rounded-xl px-4 has-[>svg]:px-3",
+        lg: "h-14 px-7 text-base has-[>svg]:px-5",
+        icon: "size-14 [&_svg:not([class*='size-'])]:size-6",
+        "icon-sm": "size-11",
       },
     },
     defaultVariants: {

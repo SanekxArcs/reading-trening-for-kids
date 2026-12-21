@@ -42,11 +42,13 @@ export async function resolveAnswers(
   const context = aiContext();
 
   const plan = planEscalation(
-    answers.map((answer, index) => ({
-      id: String(index),
-      question: answer.question,
-      answer: answer.given,
-    })),
+    // Only what is still open. A tapped option was settled when it was tapped,
+    // and judging its words again could turn a clear answer into an unclear one.
+    answers.flatMap((answer, index) =>
+      answer.verdict === "unsure"
+        ? [{ id: String(index), question: answer.question, answer: answer.given }]
+        : [],
+    ),
     lang,
     context !== null,
   );

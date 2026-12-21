@@ -1,3 +1,4 @@
+import { ORDER_SEPARATOR } from "./choices.ts";
 import { randInt, type Rng } from "./rng.ts";
 import { isStopword } from "./stopwords.ts";
 import { stem } from "./stem.ts";
@@ -81,6 +82,54 @@ function blankOut(sentenceText: string, word: string, position: number): string 
   });
 }
 
+/** What an ordering question says above its events, in the text's language. */
+const ORDER_PROMPT: Record<TextLang, string> = {
+  uk: "Що було спочатку, а що потім?",
+  pl: "Co było najpierw, a co potem?",
+  en: "What happened first, and what came next?",
+};
+
+/** Three is enough to have an order and few enough to hold in mind. */
+const ORDER_EVENTS = 3;
+
+/** A round shorter than this is too short to spend a question on order. */
+const MIN_COUNT_FOR_ORDER = 4;
+
+/** An event longer than this is a paragraph on a small screen. */
+const MAX_EVENT_WORDS = 14;
+
+/**
+ * Three sentences to put back in the order they came in.
+ *
+ * The only thing beyond recall that can be asked without a model: whether the
+ * child kept hold of the story, not just of its words.
+ */
+function orderQuestion(sentences: readonly Sentence[], lang: TextLang): Question | null {
+  const usable = sentences.filter((sentence) => {
+    const length = words(sentence.text).length;
+    return length >= MIN_SENTENCE_WORDS && length <= MAX_EVENT_WORDS;
+  });
+  if (usable.length < ORDER_EVENTS) return null;
+
+  const events = [usable[0], usable[Math.floor(usable.length / 2)], usable.at(-1)] as Sentence[];
+  const items = events.map((sentence) => sentence.text);
+  if (new Set(items).size < ORDER_EVENTS) return null;
+
+  const answer = items.join(ORDER_SEPARATOR);
+  return {
+    id: "local-order",
+    type: "sequence",
+    tier: "medium",
+    sentenceIndex: (events[0] as Sentence).index,
+    prompt: ORDER_PROMPT[lang],
+    canonicalAnswer: answer,
+    acceptableAnswers: [answer],
+    gradingMode: "exact-ish",
+    items,
+    rationale: "Three sentences of the text, in the order they come in it.",
+  };
+}
+
 export interface FallbackOptions {
   lang: TextLang;
   level: ChildLevel;
@@ -100,8 +149,11 @@ export function generateFallbackQuestions(
   sentences: readonly Sentence[],
   options: FallbackOptions,
 ): Question[] {
-  const { lang, count, rng } = options;
-  if (count <= 0 || sentences.length === 0) return [];
+  const { lang, rng } = options;
+  if (options.count <= 0 || sentences.length === 0) return [];
+
+  const order = options.count >= MIN_COUNT_FOR_ORDER ? orderQuestion(sentences, lang) : null;
+  const count = options.count - (order ? 1 : 0);
 
   const candidates = collectCandidates(sentences, lang);
   if (candidates.length === 0) return [];
@@ -148,5 +200,6 @@ export function generateFallbackQuestions(
     });
   }
 
-  return questions;
+  // Last, so that three whole sentences on screen cannot answer a later blank.
+  return order ? [...questions, order] : questions;
 }

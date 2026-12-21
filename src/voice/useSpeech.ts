@@ -53,6 +53,9 @@ const LOCALES: Record<TextLang, string> = {
   en: "en-GB",
 };
 
+/** Recognisers that were cut off, whose late results must be ignored. */
+const cancelled = new WeakSet<SpeechRecognitionLike>();
+
 export type SpeechPhase = "unsupported" | "idle" | "listening" | "denied";
 
 export function useSpeech(lang: TextLang, onResult: (text: string) => void) {
@@ -79,6 +82,16 @@ export function useSpeech(lang: TextLang, onResult: (text: string) => void) {
     setPhase((current) => (current === "listening" ? "idle" : current));
   }, []);
 
+  /** Stops and throws away what was being said, so it cannot land on the next question. */
+  const cancel = useCallback(() => {
+    const instance = recognition.current;
+    recognition.current = null;
+    if (!instance) return;
+    cancelled.add(instance);
+    instance.abort();
+    setPhase((current) => (current === "listening" ? "idle" : current));
+  }, []);
+
   // Never leave the microphone listening because a screen unmounted.
   useEffect(() => () => recognition.current?.abort(), []);
 
@@ -97,6 +110,7 @@ export function useSpeech(lang: TextLang, onResult: (text: string) => void) {
     instance.maxAlternatives = 1;
 
     instance.addEventListener("result", (event) => {
+      if (cancelled.has(instance)) return;
       const results = (
         event as unknown as { results: ArrayLike<ArrayLike<{ transcript: string }>> }
       ).results;
@@ -110,6 +124,7 @@ export function useSpeech(lang: TextLang, onResult: (text: string) => void) {
     });
 
     instance.addEventListener("end", () => {
+      if (recognition.current !== instance && recognition.current !== null) return;
       recognition.current = null;
       setPhase((current) => (current === "listening" ? "idle" : current));
     });
@@ -119,5 +134,5 @@ export function useSpeech(lang: TextLang, onResult: (text: string) => void) {
     instance.start();
   }, [lang]);
 
-  return { phase, listen, stop, supported: phase !== "unsupported" };
+  return { phase, listen, stop, cancel, supported: phase !== "unsupported" };
 }

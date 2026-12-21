@@ -43,29 +43,29 @@ export function ScanCard({ onText }: { onText: (text: string) => void }) {
         />
 
         {state.pages.length > 0 && (
-          <ul className="flex flex-wrap gap-2">
+          <ul className="flex flex-wrap gap-5 pt-3">
             {state.pages.map((page, index) => (
               <li key={`${index}-${page.data.slice(0, 16)}`} className="relative">
                 <img
                   src={`data:${page.mimeType};base64,${page.data}`}
                   alt={`${index + 1}`}
-                  className="size-20 rounded-lg object-cover"
+                  className="size-24 rounded-lg object-cover"
                 />
                 <Button
-                  size="icon"
+                  size="icon-sm"
                   variant="secondary"
-                  className="absolute -right-2 -top-2 size-6 rounded-full"
+                  className="absolute -top-3 -right-3 rounded-full shadow"
                   aria-label={t("delete")}
                   onClick={() => removePage(index)}
                 >
-                  <X className="size-3" />
+                  <X />
                 </Button>
               </li>
             ))}
           </ul>
         )}
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" disabled={busy} onClick={() => input.current?.click()}>
             <Camera />
             {t("photographPages")}

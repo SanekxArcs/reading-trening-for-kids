@@ -21,6 +21,7 @@ import {
   type StoredQuestionSet,
   type StoredSession,
 } from "./db.ts";
+import { activeProfileId, MAIN_PROFILE } from "@/lib/profiles";
 
 /**
  * The only module that talks to Dexie.
@@ -85,8 +86,58 @@ export const listTexts = (): Promise<StoredText[]> =>
 export const getText = (textId: string): Promise<StoredText | null> =>
   safeRead(async () => (await db.texts.get(textId)) ?? null, null);
 
-export async function updateText(textId: string, patch: Partial<StoredText>): Promise<boolean> {
-  return safeWrite(() => db.texts.update(textId, patch));
+export type EditOutcome = "saved" | "duplicate" | "failed";
+
+/**
+ * A grown-up corrected a text.
+ *
+ * Changing the words throws away the questions written about the old ones, but
+ * not the rounds already played: each of their answers first gets its own copy
+ * of the sentence it points at, because the numbering is about to move.
+ */
+export async function editText(
+  textId: string,
+  patch: { title: string; body: string; lang: TextLang },
+): Promise<EditOutcome> {
+  const body = patch.body.trim();
+  if (body.length === 0) return "failed";
+  const hash = textHash(body);
+  let outcome: EditOutcome = "failed";
+
+  await safeWrite(() =>
+    db.transaction("rw", db.texts, db.questionSets, db.sessions, db.answers, async () => {
+      const text = await db.texts.get(textId);
+      if (!text) return;
+      const twin = await db.texts.where("hash").equals(hash).first();
+      if (twin && twin.id !== textId) {
+        outcome = "duplicate";
+        return;
+      }
+
+      if (body !== text.body || patch.lang !== text.lang) {
+        const sentences = splitSentences(text.body, text.lang);
+        const played = await db.sessions.where("textId").equals(textId).primaryKeys();
+        await db.answers
+          .where("sessionId")
+          .anyOf(played)
+          .modify((answer) => {
+            answer.sentence ??= sentences[answer.question.sentenceIndex]?.text ?? "";
+          });
+        await db.questionSets.where("textId").equals(textId).delete();
+      }
+
+      await db.texts.update(textId, {
+        title: patch.title.trim() || deriveTitle(body),
+        body,
+        lang: patch.lang,
+        hash,
+        wordCount: countWords(body),
+        sentenceCount: splitSentences(body, patch.lang).length,
+      });
+      outcome = "saved";
+    }),
+  );
+  return outcome;
 }
 
 /**
@@ -225,6 +276,7 @@ export async function startSession(input: NewSession): Promise<StoredSession | n
   const session: StoredSession = {
     ...input,
     id: id(),
+    profileId: activeProfileId(),
     startedAt: Date.now(),
     finishedAt: null,
   };
@@ -234,9 +286,15 @@ export async function startSession(input: NewSession): Promise<StoredSession | n
 
 export const finishSession = (
   sessionId: string,
-  scored: Pick<StoredSession, "points" | "bestStreak" | "goalReached" | "playerLevel"> = {},
+  scored: Pick<
+    StoredSession,
+    "points" | "bestStreak" | "goalReached" | "goalTarget" | "playerLevel"
+  > = {},
 ): Promise<boolean> =>
   safeWrite(() => db.sessions.update(sessionId, { ...scored, finishedAt: Date.now() }));
+
+export const updateSession = (sessionId: string, patch: Partial<StoredSession>): Promise<boolean> =>
+  safeWrite(() => db.sessions.update(sessionId, patch));
 
 /** Folds a read-aloud comparison into the session it belongs to. */
 export const recordReadAloud = (
@@ -247,26 +305,51 @@ export const recordReadAloud = (
 export const getSession = (sessionId: string): Promise<StoredSession | null> =>
   safeRead(async () => (await db.sessions.get(sessionId)) ?? null, null);
 
+/** Rounds from before profiles existed belong to the first child. */
+function isMine(session: StoredSession): boolean {
+  return (session.profileId ?? MAIN_PROFILE) === activeProfileId();
+}
+
+/** This child's rounds of one text, oldest first. */
 export const listSessions = (textId: string): Promise<StoredSession[]> =>
   safeRead(
     async () =>
-      (await db.sessions.where("textId").equals(textId).toArray()).toSorted(
-        (a, b) => a.startedAt - b.startedAt,
-      ),
+      (await db.sessions.where("textId").equals(textId).toArray())
+        .filter(isMine)
+        .toSorted((a, b) => a.startedAt - b.startedAt),
     [],
   );
 
+/** This child's rounds, newest first. */
 export const listAllSessions = (): Promise<StoredSession[]> =>
-  // oxlint-disable-next-line unicorn/no-array-reverse
-  safeRead(async () => db.sessions.orderBy("startedAt").reverse().toArray(), []);
+  safeRead(
+    // oxlint-disable-next-line unicorn/no-array-reverse
+    async () => (await db.sessions.orderBy("startedAt").reverse().toArray()).filter(isMine),
+    [],
+  );
 
 export const saveAnswers = (answers: readonly Omit<StoredAnswer, "id" | "createdAt">[]) =>
   safeWrite(() =>
-    db.answers.bulkPut(answers.map((answer) => ({ ...answer, id: id(), createdAt: Date.now() }))),
+    db.answers.bulkPut(
+      answers.map((answer, order) => ({ ...answer, order, id: id(), createdAt: Date.now() })),
+    ),
   );
 
+/**
+ * The answers of one round, in the order they were given.
+ *
+ * The table is keyed by random ids, so without sorting they come back shuffled.
+ * Older answers carry no order; following the text is the closest there is.
+ */
 export const listAnswers = (sessionId: string): Promise<StoredAnswer[]> =>
-  safeRead(async () => db.answers.where("sessionId").equals(sessionId).toArray(), []);
+  safeRead(
+    async () =>
+      (await db.answers.where("sessionId").equals(sessionId).toArray()).toSorted(
+        (a, b) =>
+          (a.order ?? 0) - (b.order ?? 0) || a.question.sentenceIndex - b.question.sentenceIndex,
+      ),
+    [],
+  );
 
 /** Patches a verdict after a grown-up overrode it on the review screen. */
 export const overrideVerdict = (answerId: string, verdict: StoredAnswer["verdict"]) =>
@@ -274,10 +357,19 @@ export const overrideVerdict = (answerId: string, verdict: StoredAnswer["verdict
 
 // ─── Mastery ──────────────────────────────────────────────────────────────
 
+/** Every child after the first has their own rows, told apart by a prefix. */
+function statPrefix(profileId = activeProfileId()): string {
+  return profileId === MAIN_PROFILE ? "" : `${profileId}|`;
+}
+
 export const loadStats = (): Promise<Map<string, MasteryStat>> =>
   safeRead(async () => {
     const rows = await db.stats.toArray();
-    return new Map(rows.map(({ id: statId, ...stat }) => [statId, stat]));
+    const prefix = statPrefix();
+    const mine = rows.filter((row) =>
+      prefix ? row.id.startsWith(prefix) : !/^[0-9a-f-]{36}\|/.test(row.id),
+    );
+    return new Map(mine.map(({ id: statId, ...stat }) => [statId.slice(prefix.length), stat]));
   }, new Map<string, MasteryStat>());
 
 /**
@@ -292,8 +384,22 @@ export async function recordOutcome(
   now = Date.now(),
 ): Promise<boolean> {
   return safeWrite(async () => {
-    const existing = await db.stats.get(statId);
-    const { id: _ignored, ...current } = existing ?? { id: statId, ...EMPTY_STAT };
-    await db.stats.put({ id: statId, ...updateStat(current, outcome, now) });
+    const rowId = statPrefix() + statId;
+    const existing = await db.stats.get(rowId);
+    const { id: _ignored, ...current } = existing ?? { id: rowId, ...EMPTY_STAT };
+    await db.stats.put({ id: rowId, ...updateStat(current, outcome, now) });
   });
 }
+
+/** Removes everything measured about one child. The texts are the family's and stay. */
+export const deleteProfileData = (profileId: string): Promise<boolean> =>
+  safeWrite(() =>
+    db.transaction("rw", db.sessions, db.answers, db.stats, async () => {
+      const sessions = await db.sessions
+        .filter((session) => (session.profileId ?? MAIN_PROFILE) === profileId)
+        .primaryKeys();
+      await db.answers.where("sessionId").anyOf(sessions).delete();
+      await db.sessions.bulkDelete(sessions);
+      await db.stats.where("id").startsWith(`${profileId}|`).delete();
+    }),
+  );

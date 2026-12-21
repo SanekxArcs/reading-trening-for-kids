@@ -184,7 +184,10 @@ export function readPack(raw: unknown): ReadPack {
       maxQuestions:
         typeof settingsInput["maxQuestions"] === "number" ? settingsInput["maxQuestions"] : 10,
       readingMode: settingsInput["readingMode"] === "aloud" ? "aloud" : "silent",
-      answerMode: settingsInput["answerMode"] === "voice" ? "voice" : "type",
+      answerMode:
+        settingsInput["answerMode"] === "voice" || settingsInput["answerMode"] === "choice"
+          ? settingsInput["answerMode"]
+          : "type",
     },
     producedBy: asString(input["producedBy"]) || "shared",
     createdAt: typeof input["createdAt"] === "number" ? input["createdAt"] : Date.now(),

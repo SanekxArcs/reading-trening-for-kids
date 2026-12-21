@@ -93,6 +93,30 @@ describe("translate", () => {
     expect(translate("uk", "wordsCount", { count: 120 })).toBe("120 слів");
   });
 
+  it("agrees a word with its number", () => {
+    expect([1, 2, 5, 11, 21, 24].map((count) => translate("uk", "dayStreak", { count }))).toEqual([
+      "1 день поспіль",
+      "2 дні поспіль",
+      "5 днів поспіль",
+      "11 днів поспіль",
+      "21 день поспіль",
+      "24 дні поспіль",
+    ]);
+    expect(translate("pl", "wordsCount", { count: 22 })).toBe("22 słowa");
+    expect(translate("en", "wordsCount", { count: 1 })).toBe("1 word");
+  });
+
+  /** A form missing from a list shows up as the wrong word, not as an error. */
+  it("lists as many forms as the language has", () => {
+    for (const lang of LANGS) {
+      for (const key of KEYS) {
+        for (const [, forms] of translations[lang][key].matchAll(/\{\w+:([^}]*)\}/g)) {
+          expect(forms!.split("|"), `${lang}.${key}`).toHaveLength(lang === "en" ? 2 : 3);
+        }
+      }
+    }
+  });
+
   it("substitutes every placeholder in a multi-value string", () => {
     const result = translate("en", "questionOf", { current: 3, total: 7 });
     expect(result).toBe("Question 3 of 7");

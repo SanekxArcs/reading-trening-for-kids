@@ -1,29 +1,45 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Camera, ClipboardPaste, Sparkles, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useI18n } from "@/i18n/useI18n";
+import type { TranslationKey } from "@/i18n/translations";
 import { saveText } from "@/data/repositories";
 import { isAiConfigured } from "@/ai/service";
 import { useSettings } from "@/settings/useSettings";
 import { ScanCard } from "./ScanCard.tsx";
 import { StoryCard } from "./StoryCard.tsx";
-import { defaultTextLang, TEXT_LANG_NAMES } from "./textLanguage.ts";
+import { LanguageChoice, TextFields } from "./TextFields.tsx";
+import { defaultTextLang } from "./textLanguage.ts";
 import { CHILD_LEVELS, LEVEL_KEYS } from "@/settings/levelLabels";
 import {
   countWords,
   guessLanguage,
   splitSentences,
-  TEXT_LANGS,
   type TextLang,
   type TextSource,
 } from "@/engine";
 
+type Way = "story" | "photo" | "paste";
+
+const WAYS: readonly {
+  id: Way;
+  icon: LucideIcon;
+  label: TranslationKey;
+  hint: TranslationKey;
+}[] = [
+  { id: "story", icon: Sparkles, label: "makeStory", hint: "addStoryHint" },
+  { id: "photo", icon: Camera, label: "photographPages", hint: "addPhotoHint" },
+  { id: "paste", icon: ClipboardPaste, label: "pasteText", hint: "addPasteHint" },
+];
+
 /**
- * Paste a text in, see what the app made of it, save it.
+ * Choose where the text comes from, see what the app made of it, save it.
+ *
+ * One question first. All three ways used to be on one long page, starting
+ * with an empty box, and the two that do the work for a parent were below it.
  *
  * The preview is not decoration. The sentence count is what every question will
  * be indexed against, and the detected language decides how answers get
@@ -36,6 +52,8 @@ export function AddTextScreen() {
   const navigate = useNavigate();
   const { settings, update } = useSettings();
 
+  const [way, setWay] = useState<Way | null>(null);
+  const [failed, setFailed] = useState(false);
   const [body, setBody] = useState("");
   const [title, setTitle] = useState("");
   const [lang, setLang] = useState<TextLang | null>(null);
@@ -67,6 +85,7 @@ export function AddTextScreen() {
     setSaving(true);
     const text = await saveText({ body, title, lang: effectiveLang, source });
     setSaving(false);
+    setFailed(!text);
     if (!text) return;
 
     /**
@@ -81,46 +100,57 @@ export function AddTextScreen() {
     navigate(review ? `/review/${text.id}` : `/read/${text.id}`, { replace: true });
   };
 
+  if (way === null) {
+    return (
+      <div className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col gap-4 p-4">
+        <header className="flex items-center gap-2">
+          <Button asChild variant="ghost" size="icon" aria-label={t("back")}>
+            <Link to="/">
+              <ArrowLeft />
+            </Link>
+          </Button>
+          <h1 className="font-display text-2xl font-bold">{t("addText")}</h1>
+        </header>
+        <p className="text-lg">{t("addHow")}</p>
+        <ul className="flex flex-col gap-3">
+          {WAYS.map((option) => (
+            <li key={option.id}>
+              <button
+                type="button"
+                onClick={() => setWay(option.id)}
+                className="flex w-full items-center gap-4 rounded-3xl border border-border/60 bg-card p-5 text-left shadow-sm transition-shadow outline-none hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              >
+                <span className="flex size-16 shrink-0 items-center justify-center rounded-2xl bg-secondary text-secondary-foreground">
+                  <option.icon className="size-8" aria-hidden />
+                </span>
+                <span className="flex flex-col gap-1">
+                  <span className="font-display text-lg font-bold">{t(option.label)}</span>
+                  <span className="text-sm text-muted-foreground">{t(option.hint)}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col gap-4 p-4">
       <header className="flex items-center gap-2">
-        <Button asChild variant="ghost" size="icon" aria-label={t("back")}>
-          <Link to="/">
-            <ArrowLeft />
-          </Link>
+        <Button variant="ghost" size="icon" aria-label={t("back")} onClick={() => setWay(null)}>
+          <ArrowLeft />
         </Button>
         <h1 className="font-display text-2xl font-bold">{t("addText")}</h1>
       </header>
 
       <Card>
-        <CardHeader>
-          <CardTitle>{t("pasteText")}</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <textarea
-            value={body}
-            onChange={(event) => setBody(event.target.value)}
-            rows={12}
-            className="w-full rounded-lg border border-input bg-background p-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            placeholder="…"
-            aria-label={t("pasteText")}
-          />
-
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="title">{t("addText")}</Label>
-            <Input
-              id="title"
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              placeholder={stats ? undefined : ""}
-            />
-          </div>
-
+        <CardContent className="flex flex-col gap-5">
           {/* Chosen here, with the text in front of them, because this is what
               the questions get written for: the same page is a fair challenge
               for one child and a wall for another, and a parent judging that
               is judging *this* text, not filling in a profile. */}
-          <div className="flex flex-col gap-2 rounded-lg bg-muted p-3">
+          <div className="flex flex-col gap-2">
             <Label>{t("childLevel")}</Label>
             <div className="flex flex-wrap gap-2">
               {CHILD_LEVELS.map((level) => (
@@ -139,63 +169,64 @@ export function AddTextScreen() {
 
           {/* Always visible, never only once there is text: a scan and a
               made-up story are both produced *before* anything is in the box,
-              and both follow this choice. Hiding it until the box had content
-              meant a story could only ever come out in the default language. */}
-          <div className="flex flex-col gap-2 rounded-lg bg-muted p-3">
+              and both follow this choice. */}
+          <div className="flex flex-col gap-2">
             <Label>{t("textLanguage")}</Label>
-            <div className="flex flex-wrap gap-2">
-              {TEXT_LANGS.map((code) => (
-                <Button
-                  key={code}
-                  size="sm"
-                  variant={code === effectiveLang ? "default" : "outline"}
-                  aria-pressed={code === effectiveLang}
-                  onClick={() => setLang(code)}
-                >
-                  {TEXT_LANG_NAMES[code]}
-                </Button>
-              ))}
-            </div>
+            <LanguageChoice value={effectiveLang} onChange={setLang} />
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* A story to read when there is no book to hand. It lands in the
+          textarea like a scan does, so it is read before it is kept. */}
+      {way === "story" && (
+        <StoryCard
+          lang={effectiveLang}
+          onText={(story, storyTitle) => {
+            setBody(story);
+            if (!title) setTitle(storyTitle);
+            setSource("generated");
+          }}
+        />
+      )}
+
+      {/* Transcription lands in the textarea below rather than being saved
+          straight off: OCR is good, not perfect, and a garbled sentence becomes
+          a question about something the child never read. */}
+      {way === "photo" && (
+        <ScanCard
+          onText={(scanned) => {
+            setBody((current) => (current ? `${current}\n\n${scanned}` : scanned));
+            setSource("ocr");
+          }}
+        />
+      )}
+
+      {/* An empty box under a scanner is a second way in nobody asked for. */}
+      {(way === "paste" || body) && (
+        <Card>
+          <CardHeader>
+            <CardTitle>{t(way === "paste" ? "pasteText" : "editTextTitle")}</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <TextFields title={title} body={body} onTitle={setTitle} onBody={setBody} />
             {stats && (
               <p className="text-sm text-muted-foreground">
                 {t("wordsCount", { count: stats.words })} ·{" "}
                 {t("sentencesCount", { count: stats.sentences })}
               </p>
             )}
-          </div>
-
-          <Button size="lg" disabled={!stats || saving} onClick={() => void save()}>
-            {t("save")}
-          </Button>
-        </CardContent>
-      </Card>
-
-      {/* A story to read when there is no book to hand. It lands in the
-          textarea like a scan does, so it is read before it is kept. */}
-      <StoryCard
-        lang={effectiveLang}
-        onText={(story, storyTitle) => {
-          setBody(story);
-          if (!title) setTitle(storyTitle);
-          setSource("generated");
-        }}
-      />
-
-      {/* Transcription lands in the textarea above rather than being saved
-          straight off: OCR is good, not perfect, and a garbled sentence becomes
-          a question about something the child never read. */}
-      <ScanCard
-        onText={(scanned) => {
-          setBody((current) =>
-            current
-              ? `${current}
-
-${scanned}`
-              : scanned,
-          );
-          setSource("ocr");
-        }}
-      />
+            {failed && (
+              <p className="text-sm text-wrong" role="alert">
+                {t("saveFailed")}
+              </p>
+            )}
+            <Button size="lg" disabled={!stats || saving} onClick={() => void save()}>
+              {t("save")}
+            </Button>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

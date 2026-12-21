@@ -1,17 +1,29 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Check, Eye, EyeOff, HelpCircle, Keyboard, Mic, X } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  Eye,
+  EyeOff,
+  HelpCircle,
+  Keyboard,
+  ListChecks,
+  Mic,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/i18n/useI18n";
 import { useSettings } from "@/settings/useSettings";
+import { OrderQuestion } from "./OrderQuestion.tsx";
 import { useQuiz, type RecordedAnswer } from "./useQuiz.ts";
 import { getStoredQuestions } from "./questionSource.ts";
 import { resolveAnswers } from "./resolveAnswers.ts";
 import { useSpeech } from "@/voice/useSpeech";
 import { ModeChoice } from "@/components/ModeChoice";
-import { QuickToggles } from "@/components/QuickToggles";
+import { NotFound } from "@/components/NotFound";
+import { ReaderMenu } from "@/components/ReaderMenu";
 import { LeaveButton } from "@/components/LeaveButton";
 import {
   finishSession,
@@ -22,15 +34,15 @@ import {
 } from "@/data/repositories";
 import type { StoredSession } from "@/data/db";
 import {
-  displayPoints,
+  choicesFor,
   isGoalReached,
-  settingsForLevel,
+  roundTarget,
+  scoreAnswers,
   skillId,
   splitSentences,
   wordId,
   type Question,
   type ReadingSettings,
-  type ScoreState,
   type StoredText,
 } from "@/engine";
 import { playSound } from "@/lib/sound";
@@ -56,21 +68,21 @@ export function QuizScreen() {
   const navigate = useNavigate();
   const { sessionId } = useParams<{ sessionId: string }>();
   const { settings, update } = useSettings();
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [loaded, setLoaded] = useState<Loaded | "missing" | null>(null);
 
   useEffect(() => {
     if (!sessionId) return;
     void (async () => {
       const session = await getSession(sessionId);
-      if (!session) return;
-      const text = await getText(session.textId);
-      if (!text) return;
+      const text = session && (await getText(session.textId));
+      if (!session || !text) return setLoaded("missing");
       const questions = await getStoredQuestions(session.cacheKey, session.textId, session.level);
       setLoaded({ session, text, questions });
     })();
   }, [sessionId]);
 
   if (!loaded) return null;
+  if (loaded === "missing") return <NotFound />;
   return <QuizBody loaded={loaded} settings={settings} update={update} navigate={navigate} t={t} />;
 }
 
@@ -85,83 +97,96 @@ interface BodyProps {
 function QuizBody({ loaded, settings, update, navigate, t }: BodyProps) {
   const { session, text, questions } = loaded;
 
-  const level = settings.level;
-  const voice = settings.answerMode === "voice";
+  // The level the questions were made for, not whatever is set by now.
+  const { level } = session;
   const dyslexic = settings.dyslexicFont;
   // Read once per round: a level earned mid-round must not move the target the
   // child is currently playing towards.
   const [playerLevel] = useState(readPlayerLevel);
-  const round = settingsForLevel(settings, playerLevel);
+  const target = roundTarget(questions, settings, playerLevel);
 
-  const sentences = splitSentences(text.body, text.lang);
+  const sentences = useMemo(() => splitSentences(text.body, text.lang), [text]);
 
-  const persist = useCallback(
-    async (answers: readonly RecordedAnswer[], score: ScoreState) => {
-      // The one place the model is asked about answers, and only about the ones
-      // the local matcher could not settle. It runs under the "checking your
-      // answers" screen, so the wait is somewhere rather than nowhere.
-      const resolved = await resolveAnswers(answers, sentences, text.lang, level);
+  const persist = async (answers: readonly RecordedAnswer[]) => {
+    // The one place the model is asked about answers, and only about the ones
+    // the local matcher could not settle. It runs under the "checking your
+    // answers" screen, so the wait is somewhere rather than nowhere.
+    const resolved = await resolveAnswers(answers, sentences, text.lang, level);
 
-      await saveAnswers(
-        resolved.answers.map((answer) => ({
-          sessionId: session.id,
-          questionId: answer.question.id,
-          question: answer.question,
-          given: answer.given,
-          verdict: answer.verdict,
-          judgedBy: answer.judgedBy,
-          ms: answer.ms,
-          usedHint: answer.usedHint,
-        })),
-      );
+    await saveAnswers(
+      resolved.answers.map((answer) => ({
+        sessionId: session.id,
+        questionId: answer.question.id,
+        question: answer.question,
+        given: answer.given,
+        verdict: answer.verdict,
+        judgedBy: answer.judgedBy,
+        ms: answer.ms,
+        usedHint: answer.usedHint,
+        sentence: sentences[answer.question.sentenceIndex]?.text ?? "",
+      })),
+    );
 
-      /**
-       * Mastery only records what was actually judged.
-       *
-       * An `unsure` answer is not evidence of anything yet — folding it in as a
-       * failure would quietly tell the progress screen a child is weak at
-       * inference when all that happened is nobody has looked at their answer.
-       */
-      const now = Date.now();
-      for (const answer of resolved.answers) {
-        if (answer.verdict === "unsure") continue;
-        const outcome = {
-          isCorrect: answer.verdict === "correct",
-          ms: answer.ms,
-          level,
-          aided: answer.usedHint,
-        };
-        await recordOutcome(skillId(answer.question.type, level), outcome, now);
-        if (answer.question.type === "vocabulary" && !outcome.isCorrect) {
-          await recordOutcome(wordId(answer.question.canonicalAnswer), outcome, now);
-        }
+    /**
+     * Mastery only records what was actually judged.
+     *
+     * An `unsure` answer is not evidence of anything yet — folding it in as a
+     * failure would quietly tell the progress screen a child is weak at
+     * inference when all that happened is nobody has looked at their answer.
+     */
+    const now = Date.now();
+    for (const answer of resolved.answers) {
+      if (answer.verdict === "unsure") continue;
+      const outcome = {
+        isCorrect: answer.verdict === "correct",
+        ms: answer.ms,
+        level,
+        aided: answer.usedHint,
+      };
+      await recordOutcome(skillId(answer.question.type, level), outcome, now);
+      if (answer.question.type === "vocabulary" && !outcome.isCorrect) {
+        await recordOutcome(wordId(answer.question.canonicalAnswer), outcome, now);
       }
+    }
 
-      const goalReached = isGoalReached(score, round);
-      // The level moves here, once, where the round genuinely ends — not on the
-      // result screen, which can be opened again from the progress list.
-      if (goalReached) raisePlayerLevel();
+    // Scored again from the final verdicts: the hardest answers are settled only
+    // now, and the total that was climbing on screen could not include them.
+    const score = scoreAnswers(resolved.answers, level);
+    const goalReached = isGoalReached(score, target);
+    // The level moves here, once, where the round genuinely ends — not on the
+    // result screen, which can be opened again from the progress list.
+    if (goalReached) raisePlayerLevel();
 
-      await finishSession(session.id, {
-        points: displayPoints(score),
-        bestStreak: score.bestStreak,
-        goalReached,
-        playerLevel,
-      });
-      navigate(`/result/${session.id}`, { replace: true });
-    },
-    [session.id, level, navigate, sentences, text.lang, round, playerLevel],
-  );
+    await finishSession(session.id, {
+      points: score.points,
+      bestStreak: score.bestStreak,
+      goalReached,
+      goalTarget: target,
+      playerLevel,
+    });
+    navigate(`/result/${session.id}`, { replace: true });
+  };
 
   const quiz = useQuiz({
     questions,
     lang: text.lang,
     level,
-    onFinish: (answers, score) => void persist(answers, score),
+    onFinish: (answers) => void persist(answers),
   });
 
   const { state, question } = quiz;
   const speech = useSpeech(text.lang, quiz.setTyped);
+  const { cancel: stopListening } = speech;
+
+  const choices = useMemo(
+    () => (question ? choicesFor(question, questions, sentences, text.lang) : null),
+    [question, questions, sentences, text.lang],
+  );
+
+  // Whatever is still being heard belongs to the question that is over.
+  useEffect(() => {
+    if (state.phase !== "asking") stopListening();
+  }, [state.phase, stopListening]);
 
   /**
    * The answer said out loud, once per question.
@@ -187,6 +212,17 @@ function QuizBody({ loaded, settings, update, navigate, t }: BodyProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.phase, state.index]);
 
+  const options = settings.answerMode === "choice" ? choices : null;
+  const typing = !options && !question?.items;
+  const voice = typing && settings.answerMode === "voice" && speech.supported;
+
+  // With nothing to type into, focus would be left on a button that is gone.
+  // The question takes it instead, which also has it read out.
+  const prompt = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (state.phase === "asking" && state.index > 0 && !typing) prompt.current?.focus();
+  }, [state.phase, state.index, typing]);
+
   if (state.phase === "finished" || !question) {
     return (
       <div
@@ -199,6 +235,8 @@ function QuizBody({ loaded, settings, update, navigate, t }: BodyProps) {
   }
 
   const revealing = state.phase === "revealed";
+  const missed = revealing && state.lastVerdict === "incorrect";
+  const given = revealing ? (state.answers.at(-1)?.given ?? "") : "";
   const sentence = sentences[question.sentenceIndex]?.text ?? "";
   // Owned by the reducer, which clears it with everything else that belongs to
   // one question. It used to be component state, and it never got cleared.
@@ -212,23 +250,20 @@ function QuizBody({ loaded, settings, update, navigate, t }: BodyProps) {
               `finishedAt` of null, so a test nobody finished never turns into a
               comprehension percentage on the progress screen. */}
           <LeaveButton onLeave={() => navigate("/", { replace: true })} />
-          <p className="text-sm text-muted-foreground">
-            {t("questionOf", { current: state.index + 1, total: questions.length })}
-          </p>
-          {/* The points the child is actually playing for, climbing in front of
-              them. Without this the whole scoring layer is invisible, which is
-              the same as not existing. */}
-          <div className="flex items-center gap-1">
-            <QuickToggles settings={settings} update={update} />
+          <div className="flex min-w-0 flex-col items-center text-center">
+            {/* The points the child is actually playing for, climbing in front
+                of them. Without this the whole scoring layer is invisible,
+                which is the same as not existing. */}
+            <span className="font-display text-lg font-bold text-combo tabular-nums">
+              {target === null
+                ? t("pointsEarned", { points: state.score.points })
+                : t("pointsOfGoal", { points: state.score.points, count: target })}
+            </span>
+            <p className="text-sm text-muted-foreground">
+              {t("questionOf", { current: state.index + 1, total: questions.length })}
+            </p>
           </div>
-          <span className="font-display text-sm font-bold tabular-nums text-combo">
-            {round.goalEnabled
-              ? t("pointsOfGoal", {
-                  points: displayPoints(state.score),
-                  count: round.goalTarget,
-                })
-              : t("pointsEarned", { points: displayPoints(state.score) })}
-          </span>
+          <ReaderMenu settings={settings} update={update} />
         </div>
         <div className="flex gap-1" aria-hidden>
           {questions.map((item, i) => (
@@ -243,68 +278,187 @@ function QuizBody({ loaded, settings, update, navigate, t }: BodyProps) {
       </header>
 
       <Card>
-        <CardContent className="flex flex-col gap-6 py-8">
+        <CardContent className="flex flex-col gap-6 py-4">
           <p
-            className="font-display text-2xl leading-relaxed"
+            ref={prompt}
+            tabIndex={-1}
+            className="font-display text-2xl leading-relaxed outline-none"
             lang={text.lang}
             data-dyslexic={dyslexic || undefined}
           >
             {question.prompt}
           </p>
 
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              quiz.submit();
-            }}
-            className="flex flex-col gap-3"
-          >
-            <Input
-              // Remounting per question clears the field and returns focus
-              // without a separate effect to manage it.
-              key={question.id}
-              value={state.typed}
-              onChange={(event) => quiz.setTyped(event.target.value)}
-              disabled={revealing}
-              autoFocus
-              autoComplete="off"
-              autoCorrect="off"
-              spellCheck={false}
-              className="h-14 text-xl"
-              aria-label={t("yourAnswer")}
+          {missed ? (
+            <Missed
+              question={question}
+              given={given}
+              sentence={sentence}
+              lang={text.lang}
+              dyslexic={dyslexic}
+              onNext={quiz.next}
             />
-
-            <div className="flex gap-2">
-              <Button type="submit" size="lg" className="h-14 flex-1 text-lg" disabled={revealing}>
-                {t("checkAnswer")}
-              </Button>
-
-              {/* The recogniser fills the box rather than submitting, so a
-                  child can fix a word it misheard instead of losing the answer. */}
-              {voice && speech.supported && (
-                <Button
-                  type="button"
-                  size="lg"
-                  variant={speech.phase === "listening" ? "default" : "outline"}
-                  className="h-14"
-                  disabled={revealing}
-                  aria-label={speech.phase === "listening" ? t("listening") : t("speakAnswer")}
-                  onClick={() => (speech.phase === "listening" ? speech.stop() : speech.listen())}
+          ) : (
+            <>
+              {question.items ? (
+                !revealing && (
+                  <OrderQuestion
+                    key={question.id}
+                    question={question}
+                    lang={text.lang}
+                    onSubmit={quiz.submit}
+                  />
+                )
+              ) : options ? (
+                <div className="flex flex-col gap-3">
+                  {options.map((option) => (
+                    <Button
+                      key={option}
+                      variant={revealing && option === given ? "default" : "outline"}
+                      size="lg"
+                      lang={text.lang}
+                      className="h-auto min-h-14 justify-start py-3 text-left text-lg whitespace-normal"
+                      disabled={revealing}
+                      onClick={() => quiz.submit(option)}
+                    >
+                      {option}
+                    </Button>
+                  ))}
+                </div>
+              ) : (
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    quiz.submit();
+                  }}
+                  className="flex flex-col gap-3"
                 >
-                  <Mic className={speech.phase === "listening" ? "animate-pulse" : undefined} />
-                </Button>
-              )}
-            </div>
-          </form>
+                  <Input
+                    // Remounting per question clears the field and returns focus
+                    // without a separate effect to manage it.
+                    key={question.id}
+                    value={state.typed}
+                    onChange={(event) => quiz.setTyped(event.target.value)}
+                    disabled={revealing}
+                    autoFocus
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    className="h-14 text-xl"
+                    aria-label={t("yourAnswer")}
+                  />
 
-          {/* Switched here, mid-round, by whoever is answering. It writes
-              through to the same setting the parent screen shows, so a child
-              who prefers speaking does not have to re-choose every evening. */}
+                  <div className="flex gap-2">
+                    <Button
+                      type="submit"
+                      size="lg"
+                      className="flex-1 text-lg"
+                      disabled={revealing || state.typed.trim().length === 0}
+                    >
+                      {t("checkAnswer")}
+                    </Button>
+
+                    {/* The recogniser fills the box rather than submitting, so a
+                        child can fix a word it misheard instead of losing the
+                        answer. */}
+                    {voice && (
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant={speech.phase === "listening" ? "default" : "outline"}
+                        disabled={revealing}
+                        aria-label={
+                          speech.phase === "listening" ? t("listening") : t("speakAnswer")
+                        }
+                        onClick={() =>
+                          speech.phase === "listening" ? speech.stop() : speech.listen()
+                        }
+                      >
+                        <Mic
+                          className={speech.phase === "listening" ? "animate-pulse" : undefined}
+                        />
+                      </Button>
+                    )}
+                  </div>
+                </form>
+              )}
+
+              {hintShown && (
+                <p
+                  className="rounded-lg bg-muted p-3 text-base"
+                  lang={text.lang}
+                  data-dyslexic={dyslexic || undefined}
+                >
+                  {sentence}
+                </p>
+              )}
+
+              {!revealing && (
+                <div className="flex flex-wrap gap-2">
+                  {/* An honest way out. Without it a child who does not know has
+                      to invent something, and the wrong word is what gets
+                      practised. */}
+                  <Button variant="outline" onClick={quiz.skip}>
+                    {t("dontKnow")}
+                  </Button>
+                  {/* No single sentence proves an order of events. */}
+                  {!question.items && (
+                    <Button
+                      variant="ghost"
+                      className="h-auto min-h-12 text-left whitespace-normal text-muted-foreground"
+                      aria-expanded={hintShown}
+                      onClick={quiz.toggleHint}
+                    >
+                      {hintShown ? <EyeOff /> : <Eye />}
+                      <span>
+                        {hintShown ? t("hideSentence") : t("showSentence")}
+                        {/* The cost is quoted while it is still a choice, and not
+                            again afterwards: it has already been paid. */}
+                        {!state.usedHint && <span className="block text-xs">{t("hintCost")}</span>}
+                      </span>
+                    </Button>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Always in the page, empty until there is something to say: a live
+          region added together with its text is not reliably read out. */}
+      <div role="status">
+        {revealing && !missed && (
+          <p
+            className={`flex items-center justify-center gap-3 rounded-3xl p-5 text-xl font-bold ${
+              state.lastVerdict === "correct"
+                ? "bg-correct/12 text-correct"
+                : "bg-muted text-muted-foreground"
+            }`}
+          >
+            {/* Icon and text together, never colour alone. */}
+            {state.lastVerdict === "correct" ? <Check aria-hidden /> : <HelpCircle aria-hidden />}
+            {state.lastVerdict === "correct" ? t("answerRight") : t("grownUpWillCheck")}
+          </p>
+        )}
+      </div>
+
+      <div className="mt-auto flex flex-col gap-3">
+        {/* Switched here, mid-round, by whoever is answering. It writes through
+            to the same setting the parent screen shows, so a child who prefers
+            speaking does not have to re-choose every evening. */}
+        {!question.items && !missed && (
           <ModeChoice
             label={t("answerMode")}
-            value={voice && speech.supported ? "voice" : "type"}
+            value={options ? "choice" : voice ? "voice" : "type"}
             onChange={(answerMode) => update({ answerMode })}
             options={[
+              {
+                id: "choice",
+                label: t("answerModeChoice"),
+                icon: <ListChecks />,
+                available: choices !== null,
+              },
               { id: "type", label: t("answerModeType"), icon: <Keyboard /> },
               {
                 id: "voice",
@@ -316,57 +470,74 @@ function QuizBody({ loaded, settings, update, navigate, t }: BodyProps) {
               },
             ]}
           />
+        )}
+        <p className="text-center text-sm text-muted-foreground">{t("textIsHidden")}</p>
+      </div>
+    </div>
+  );
+}
 
-          {hintShown && (
-            <p
-              className="rounded-lg bg-muted p-3 text-base"
-              lang={text.lang}
-              data-dyslexic={dyslexic || undefined}
-            >
-              {sentence}
-            </p>
-          )}
-
-          <Button
-            variant="ghost"
-            className="self-start text-muted-foreground"
-            disabled={revealing}
-            aria-expanded={hintShown}
-            onClick={quiz.toggleHint}
+/**
+ * A wrong answer, and the one moment it can teach something.
+ *
+ * What was right and where the text said so, while the question is still in
+ * mind. It stays until the child has finished with it: a second and a half was
+ * not enough to read one word, let alone the sentence.
+ */
+function Missed({
+  question,
+  given,
+  sentence,
+  lang,
+  dyslexic,
+  onNext,
+}: {
+  question: Question;
+  given: string;
+  sentence: string;
+  lang: string;
+  dyslexic: boolean;
+  onNext: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="flex flex-col gap-4">
+      <div role="alert" className="flex flex-col gap-3">
+        <p className="flex items-center gap-2 text-lg font-bold text-wrong">
+          <X aria-hidden />
+          {t("answerWrong")}
+        </p>
+        {given && !question.items && (
+          <p className="text-muted-foreground">{t("yourAnswerWas", { answer: given })}</p>
+        )}
+        {question.items ? (
+          <ol className="flex flex-col gap-2 rounded-2xl bg-correct/12 p-4 text-lg" lang={lang}>
+            {question.items.map((item, index) => (
+              <li key={item} className="flex gap-3">
+                <span className="font-display font-bold text-correct">{index + 1}</span>
+                {item}
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="rounded-2xl bg-correct/12 p-4 text-lg font-semibold">
+            {t("correctAnswerIs", { answer: question.canonicalAnswer })}
+          </p>
+        )}
+        {sentence && !question.items && (
+          <p
+            className="rounded-2xl bg-muted p-4 text-lg"
+            lang={lang}
+            data-dyslexic={dyslexic || undefined}
           >
-            {hintShown ? <EyeOff /> : <Eye />}
-            {hintShown ? t("hideSentence") : t("showSentence")}
-            {/* The cost is quoted while it is still a choice, and not again
-                afterwards: it has already been paid. */}
-            {!state.usedHint && <span className="text-xs">({t("hintCost")})</span>}
-          </Button>
-        </CardContent>
-      </Card>
-
-      {revealing && state.lastVerdict && (
-        <div
-          role="status"
-          className={`flex items-center justify-center gap-3 rounded-3xl p-5 text-xl font-bold ${
-            state.lastVerdict === "correct"
-              ? "bg-correct/12 text-correct"
-              : state.lastVerdict === "unsure"
-                ? "bg-muted text-muted-foreground"
-                : "bg-wrong/12 text-wrong"
-          }`}
-        >
-          {/* Icon and text together, never colour alone. */}
-          {state.lastVerdict === "correct" ? (
-            <Check />
-          ) : state.lastVerdict === "unsure" ? (
-            <HelpCircle />
-          ) : (
-            <X />
-          )}
-          {state.lastVerdict === "unsure" && t("childCheckLater")}
-        </div>
-      )}
-
-      <p className="mt-auto text-center text-sm text-muted-foreground">{t("textIsHidden")}</p>
+            {sentence}
+          </p>
+        )}
+      </div>
+      <Button size="lg" className="text-lg" autoFocus onClick={onNext}>
+        {t("next")}
+        <ArrowRight />
+      </Button>
     </div>
   );
 }

@@ -1,13 +1,25 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { BookOpen, ClipboardCheck, PackageOpen, Plus, Share2 } from "lucide-react";
+import {
+  BookOpen,
+  ClipboardCheck,
+  Flame,
+  PackageOpen,
+  Pencil,
+  Plus,
+  Share2,
+  Star,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { AppShell } from "@/components/AppShell";
+import { ProfileSwitcher } from "@/components/ProfileSwitcher";
 import { useI18n } from "@/i18n/useI18n";
 import { listAllSessions, listQuestionSets, listTexts } from "@/data/repositories";
 import type { StoredQuestionSet, StoredSession } from "@/data/db";
 import { isAiConfigured } from "@/ai/service";
+import { readPlayerLevel } from "@/lib/playerLevel";
+import { readingStreak } from "@/progress/summary";
 import { useSettings } from "@/settings/useSettings";
 import { displayRate, type StoredText } from "@/engine";
 
@@ -17,6 +29,7 @@ export function HomeScreen() {
   const { settings } = useSettings();
   const [texts, setTexts] = useState<StoredText[] | null>(null);
   const [sessions, setSessions] = useState<StoredSession[]>([]);
+  const [level] = useState(readPlayerLevel);
   const [sets, setSets] = useState<StoredQuestionSet[]>([]);
 
   useEffect(() => {
@@ -31,6 +44,8 @@ export function HomeScreen() {
       setSets(loadedSets);
     })();
   }, []);
+
+  const streak = readingStreak(sessions.filter((session) => session.finishedAt !== null));
 
   const finishedFor = (textId: string) =>
     sessions.filter((session) => session.textId === textId && session.finishedAt !== null);
@@ -69,17 +84,27 @@ export function HomeScreen() {
 
   return (
     <AppShell>
-      <header className="flex items-baseline justify-between gap-3">
-        <h1 className="font-display text-4xl font-bold text-primary">{t("appName")}</h1>
-        {/* The other way a text arrives: somebody sent one. Quiet, because most
-            evenings it is not the way in — but reachable without the menu. */}
-        <Button asChild variant="ghost" size="sm" className="text-muted-foreground">
-          <Link to="/import">
-            <PackageOpen />
-            {t("importTitle")}
-          </Link>
-        </Button>
+      <header className="flex items-center justify-between gap-3">
+        <h1 className="font-display text-3xl font-bold text-primary">{t("appName")}</h1>
+        <ProfileSwitcher />
       </header>
+
+      {/* What the child has built up, on the first screen they see. It used to
+          be behind the progress tab, which is the grown-ups' page. */}
+      {(streak > 0 || level > 1) && (
+        <ul className="flex flex-wrap gap-2 font-display font-bold">
+          {streak > 0 && (
+            <li className="flex min-h-11 items-center gap-2 rounded-full bg-combo/12 px-4 text-combo">
+              <Flame className="size-5" aria-hidden />
+              {t("dayStreak", { count: streak })}
+            </li>
+          )}
+          <li className="flex min-h-11 items-center gap-2 rounded-full bg-primary/10 px-4 text-primary">
+            <Star className="size-5" aria-hidden />
+            {t("levelUp", { count: level })}
+          </li>
+        </ul>
+      )}
 
       {texts === null ? null : texts.length === 0 ? (
         <Card>
@@ -110,6 +135,15 @@ export function HomeScreen() {
           ))}
         </ul>
       )}
+
+      {/* The other way a text arrives: somebody sent one. Quiet, because most
+          evenings it is not the way in — but reachable without the menu. */}
+      <Button asChild variant="ghost" className="self-center text-muted-foreground">
+        <Link to="/import">
+          <PackageOpen />
+          {t("importTitle")}
+        </Link>
+      </Button>
     </AppShell>
   );
 }
@@ -175,20 +209,32 @@ function TextCard({
       {needsReview && (
         <Link
           to={`/review/${text.id}`}
-          className="flex items-center gap-2 border-t border-border/60 bg-muted/50 px-4 py-2.5 text-xs text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="flex items-center gap-2 border-t border-border/60 bg-muted/50 min-h-12 px-4 py-2.5 text-sm text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
         >
           <ClipboardCheck className="size-4 shrink-0" aria-hidden />
           {t("reviewNeeded")}
         </Link>
       )}
 
-      {/* Sharing is a grown-up action and the screen behind it asks for the
-          PIN, so it sits at the edge rather than under the thumb. */}
-      <div className="flex justify-end border-t border-border/60 px-2 py-1">
+      {/* Both are grown-up actions and the screens behind them ask for the
+          PIN, so they sit at the edge rather than under the thumb. */}
+      <div className="flex flex-wrap justify-end border-t border-border/60 px-2 py-1">
         <Button
           asChild
           variant="ghost"
-          size="xs"
+          size="sm"
+          className="text-muted-foreground"
+          aria-label={`${t("editText")}: ${text.title}`}
+        >
+          <Link to={`/edit/${text.id}`}>
+            <Pencil />
+            {t("editText")}
+          </Link>
+        </Button>
+        <Button
+          asChild
+          variant="ghost"
+          size="sm"
           className="text-muted-foreground"
           aria-label={`${t("shareTitle")}: ${text.title}`}
         >

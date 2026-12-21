@@ -65,7 +65,9 @@ export type ReadingMode =
   | "aloud";
 
 /** How the child gives an answer. */
-export type AnswerMode = "type" | "voice";
+export type AnswerMode =
+  /** Taps one of a few options, where a question has believable ones. */
+  "choice" | "type" | "voice";
 
 /**
  * Where a text came from.
@@ -135,6 +137,11 @@ export interface Question {
   /** AND of ORs, for open-ended types. An answer must hit one word from every group. */
   requiredKeywords?: string[][];
   gradingMode: GradingMode;
+  /**
+   * Events in the order they happened. Only on an ordering question, which is
+   * answered by putting them back in order rather than by typing.
+   */
+  items?: string[];
   /** One sentence for the parent explaining why the answer is right. */
   rationale: string;
 }
@@ -166,7 +173,8 @@ export interface ReadingSettings {
   /** Upper bound on questions per text; the real count also scales with length. */
   maxQuestions: number;
   goalEnabled: boolean;
-  goalTarget: number;
+  /** Share of the points a round can give that counts as reaching the goal. */
+  goalPercent: number;
   soundEnabled: boolean;
   /** Reader comfort. Stored here so the child's choice survives a reload. */
   fontScale: number;
@@ -185,7 +193,7 @@ export const DEFAULT_SETTINGS: ReadingSettings = {
   reviewQuestions: true,
   maxQuestions: 10,
   goalEnabled: true,
-  goalTarget: 100,
+  goalPercent: 60,
   soundEnabled: true,
   fontScale: 1.25,
   lineHeight: 1.8,

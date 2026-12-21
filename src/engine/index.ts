@@ -23,3 +23,5 @@ export * from "./grade.ts";
 export * from "./align.ts";
 export * from "./fallbackQuestions.ts";
 export * from "./warmup.ts";
+export * from "./choices.ts";
+export * from "./syllables.ts";

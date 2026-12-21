@@ -1,13 +1,21 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Flame } from "lucide-react";
+import { ArrowLeft, ArrowRight, Flame } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ProfileSwitcher } from "@/components/ProfileSwitcher";
+import { Stat } from "@/components/Stat";
 import { useI18n } from "@/i18n/useI18n";
 import { AppShell } from "@/components/AppShell";
 import type { TranslationKey } from "@/i18n/translations";
 import { listAllSessions, listAnswers, listTexts, loadStats } from "@/data/repositories";
-import { displayPercent, displayRate, type MasteryBand, type QuestionType } from "@/engine";
+import {
+  comprehension,
+  displayPercent,
+  displayRate,
+  type MasteryBand,
+  type QuestionType,
+} from "@/engine";
 import { useSettings } from "@/settings/useSettings";
 import {
   dailySeries,
@@ -45,6 +53,8 @@ interface Loaded {
   series: DayPoint[];
   skills: SkillSummary[];
   headline: ReturnType<typeof totals>;
+  /** The latest round with an answer still waiting for a grown-up. */
+  awaiting: string | null;
   recent: { id: string; title: string; percent: number | null; wpm: number | null }[];
 }
 
@@ -78,16 +88,14 @@ export function ProgressScreen() {
         series: dailySeries(summaries, 14),
         skills: skillSummary(stats, settings.level),
         headline: totals(summaries),
+        awaiting: summaries.find((item) => item.verdicts.includes("unsure"))?.id ?? null,
         recent: finished.slice(0, 10).map((session) => {
           const summary = summaries.find((item) => item.id === session.id);
-          const understood = summary
-            ? summary.verdicts.filter((verdict) => verdict === "correct").length /
-              Math.max(1, summary.verdicts.filter((verdict) => verdict !== "unsure").length)
-            : null;
           return {
             id: session.id,
             title: titles.get(session.textId) ?? "—",
-            percent: understood === null ? null : Math.round(understood * 100),
+            // Null while nothing has been judged, which is not the same as zero.
+            percent: displayPercent(comprehension(summary?.verdicts ?? []).score),
             wpm: session.speedCounts
               ? displayRate((session.wordCount * 60_000) / session.readingMs)
               : null,
@@ -105,7 +113,8 @@ export function ProgressScreen() {
             <ArrowLeft />
           </Link>
         </Button>
-        <h1 className="font-display text-2xl font-bold">{t("progress")}</h1>
+        <h1 className="min-w-0 flex-1 font-display text-2xl font-bold">{t("progress")}</h1>
+        <ProfileSwitcher />
       </header>
 
       {loaded === null ? null : loaded.headline.sessions === 0 ? (
@@ -116,7 +125,7 @@ export function ProgressScreen() {
         </Card>
       ) : (
         <>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-3 gap-2 sm:gap-3">
             <Stat
               label={t("comprehension")}
               value={
@@ -130,20 +139,25 @@ export function ProgressScreen() {
               value={
                 loaded.headline.effectiveWpm === null
                   ? "—"
-                  : t("wordsPerMinute", { count: displayRate(loaded.headline.effectiveWpm) })
+                  : String(displayRate(loaded.headline.effectiveWpm))
               }
+              unit={loaded.headline.effectiveWpm === null ? undefined : t("wpmUnit")}
               highlight
             />
             <Stat
               label={<Flame className="size-4" aria-hidden />}
-              value={t("dayStreak", { count: loaded.headline.streak })}
+              value={String(loaded.headline.streak)}
+              unit={t("daysInARow", { count: loaded.headline.streak })}
             />
           </div>
 
-          {loaded.headline.pending > 0 && (
-            <p className="rounded-lg bg-muted p-3 text-center text-sm">
-              {t("needsReview", { count: loaded.headline.pending })}
-            </p>
+          {loaded.awaiting && (
+            <Button asChild variant="secondary" className="h-auto min-h-12 whitespace-normal">
+              <Link to={`/result/${loaded.awaiting}`}>
+                {t("needsReview", { count: loaded.headline.pending })}
+                <ArrowRight />
+              </Link>
+            </Button>
           )}
 
           <Card>
@@ -161,9 +175,9 @@ export function ProgressScreen() {
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
               {loaded.skills.map((skill) => (
-                <div key={skill.type} className="flex items-center gap-3">
-                  <span className="w-36 shrink-0 text-sm">{t(SKILL_LABEL[skill.type])}</span>
-                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
+                <div key={skill.type} className="flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
+                  <span className="flex-1 text-sm">{t(SKILL_LABEL[skill.type])}</span>
+                  <div className="order-last h-2.5 w-full overflow-hidden rounded-full bg-muted">
                     <div
                       className={`h-full rounded-full ${BAND_COLOUR[skill.band]}`}
                       style={{ width: `${Math.round(skill.strength * 100)}%` }}
@@ -172,9 +186,7 @@ export function ProgressScreen() {
                   </div>
                   {/* The band in words as well as in colour: the bar alone is
                       not readable to anyone who cannot distinguish the hues. */}
-                  <span className="w-28 shrink-0 text-right text-xs text-muted-foreground">
-                    {t(BAND_LABEL[skill.band])}
-                  </span>
+                  <span className="text-xs text-muted-foreground">{t(BAND_LABEL[skill.band])}</span>
                 </div>
               ))}
             </CardContent>
@@ -183,18 +195,19 @@ export function ProgressScreen() {
           <ul className="flex flex-col gap-2">
             {loaded.recent.map((row) => (
               <li key={row.id}>
-                <Card>
-                  <CardContent className="flex items-center justify-between gap-3 py-3">
-                    <Link to={`/result/${row.id}`} className="min-w-0 flex-1 truncate font-medium">
-                      {row.title}
-                    </Link>
+                <Card className="py-0">
+                  <Link
+                    to={`/result/${row.id}`}
+                    className="flex min-h-14 items-center justify-between gap-3 rounded-3xl px-5 py-3 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  >
+                    <span className="min-w-0 flex-1 truncate font-medium">{row.title}</span>
                     <span className="shrink-0 text-sm tabular-nums">
                       {row.percent === null ? "—" : `${row.percent}%`}
                     </span>
                     <span className="shrink-0 text-sm tabular-nums text-muted-foreground">
                       {row.wpm === null ? "—" : t("wordsPerMinute", { count: row.wpm })}
                     </span>
-                  </CardContent>
+                  </Link>
                 </Card>
               </li>
             ))}
@@ -218,51 +231,34 @@ function Chart({ series }: { series: DayPoint[] }) {
   const peak = Math.max(1, ...values);
 
   return (
-    <div className="flex h-28 items-end gap-1">
+    <div className="flex h-32 items-stretch gap-1">
       {series.map((point) => {
         const value = point.effectiveWpm;
         return (
           <button
             key={point.day}
             type="button"
-            className="group flex flex-1 flex-col items-center justify-end gap-1"
+            className="group flex min-w-0 flex-1 flex-col items-center gap-1 rounded outline-none focus-visible:ring-2 focus-visible:ring-ring"
             // Read out as "19 September, 64" rather than as an unlabelled bar.
             aria-label={`${point.day}: ${value === null ? "—" : displayRate(value)}`}
             title={`${point.day}: ${value === null ? "—" : displayRate(value)}`}
           >
-            <span className="text-[10px] tabular-nums text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">
+            <span className="text-[10px] tabular-nums h-3.5 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">
               {value === null ? "" : displayRate(value)}
             </span>
-            <span
-              className={`w-full rounded-t ${value === null ? "bg-chart-empty" : "bg-chart-series"}`}
-              style={{ height: value === null ? 2 : `${Math.round((value / peak) * 100)}%` }}
-            />
+            {/* A percentage height needs a parent with a height of its own, and
+                this box is it. Without one every bar was zero pixels tall. */}
+            <span className="relative w-full flex-1">
+              <span
+                className={`absolute inset-x-0 bottom-0 rounded-t ${value === null ? "bg-chart-empty" : "bg-chart-series"}`}
+                style={{
+                  height: value === null ? 2 : `${Math.max(3, Math.round((value / peak) * 100))}%`,
+                }}
+              />
+            </span>
           </button>
         );
       })}
     </div>
-  );
-}
-
-function Stat({
-  label,
-  value,
-  highlight,
-}: {
-  label: React.ReactNode;
-  value: string;
-  highlight?: boolean;
-}) {
-  return (
-    <Card className={highlight ? "border-primary/40 bg-primary/8" : undefined}>
-      <CardContent className="flex flex-col items-center gap-1 py-5 text-center">
-        <span className="text-xs text-muted-foreground">{label}</span>
-        <span
-          className={`font-display text-lg font-bold tabular-nums ${highlight ? "text-primary" : ""}`}
-        >
-          {value}
-        </span>
-      </CardContent>
-    </Card>
   );
 }

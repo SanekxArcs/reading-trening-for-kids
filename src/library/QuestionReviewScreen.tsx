@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NotFound } from "@/components/NotFound";
 import { useI18n } from "@/i18n/useI18n";
 import type { TranslationKey } from "@/i18n/translations";
 import { getText, saveReviewedQuestions } from "@/data/repositories";
@@ -57,6 +58,7 @@ function ReviewBody() {
   const { settings } = useSettings();
 
   const [text, setText] = useState<StoredText | null>(null);
+  const [missing, setMissing] = useState(false);
   const [cacheKey, setCacheKey] = useState<string | null>(null);
   const [questions, setQuestions] = useState<Question[] | null>(null);
   const [fromModel, setFromModel] = useState(false);
@@ -69,7 +71,7 @@ function ReviewBody() {
 
     void (async () => {
       const loaded = await getText(textId);
-      if (!loaded) return;
+      if (!loaded) return setMissing(true);
       setText(loaded);
 
       // The one caller allowed to generate while review is on — which is the
@@ -89,6 +91,7 @@ function ReviewBody() {
 
   const sentences = useMemo(() => (text ? splitSentences(text.body, text.lang) : []), [text]);
 
+  if (missing) return <NotFound />;
   if (!text || questions === null) {
     return (
       <div className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col items-center justify-center gap-4 p-4">
@@ -222,35 +225,47 @@ function QuestionCard({
           />
         </div>
 
-        <div className="flex flex-col gap-1">
-          <Label htmlFor={`${question.id}-answers`}>{t("reviewAnswers")}</Label>
-          <Input
-            id={`${question.id}-answers`}
-            value={answerField}
-            onChange={(event) => {
-              setAnswerField(event.target.value);
-              onChange({ answers: parseAnswers(event.target.value) });
-            }}
-          />
-          <p className="text-xs text-muted-foreground">{t("reviewAnswersHint")}</p>
-        </div>
-
-        <div className="flex flex-col gap-1">
-          <Label htmlFor={`${question.id}-sentence`}>{t("reviewFrom")}</Label>
-          <select
-            id={`${question.id}-sentence`}
-            className="h-10 rounded-lg border border-input bg-background px-3"
-            value={question.sentenceIndex}
-            onChange={(event) => onChange({ sentenceIndex: Number(event.target.value) })}
-          >
-            {sentences.map((sentence) => (
-              <option key={sentence.index} value={sentence.index}>
-                {sentence.index + 1}. {sentence.text.slice(0, 60)}
-              </option>
+        {/* An order of events is not a list of accepted answers, and editing it
+            as one would break it. It can be reworded or removed. */}
+        {question.items ? (
+          <ol className="list-inside list-decimal rounded-lg bg-muted p-3 text-sm">
+            {question.items.map((item) => (
+              <li key={item}>{item}</li>
             ))}
-          </select>
-          {cited && <p className="rounded-lg bg-muted p-2 text-sm">{cited.text}</p>}
-        </div>
+          </ol>
+        ) : (
+          <>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor={`${question.id}-answers`}>{t("reviewAnswers")}</Label>
+              <Input
+                id={`${question.id}-answers`}
+                value={answerField}
+                onChange={(event) => {
+                  setAnswerField(event.target.value);
+                  onChange({ answers: parseAnswers(event.target.value) });
+                }}
+              />
+              <p className="text-xs text-muted-foreground">{t("reviewAnswersHint")}</p>
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <Label htmlFor={`${question.id}-sentence`}>{t("reviewFrom")}</Label>
+              <select
+                id={`${question.id}-sentence`}
+                className="h-12 rounded-lg border border-input bg-background px-3"
+                value={question.sentenceIndex}
+                onChange={(event) => onChange({ sentenceIndex: Number(event.target.value) })}
+              >
+                {sentences.map((sentence) => (
+                  <option key={sentence.index} value={sentence.index}>
+                    {sentence.index + 1}. {sentence.text.slice(0, 60)}
+                  </option>
+                ))}
+              </select>
+              {cited && <p className="rounded-lg bg-muted p-2 text-sm">{cited.text}</p>}
+            </div>
+          </>
+        )}
 
         {question.rationale && (
           <p className="text-xs text-muted-foreground">{question.rationale}</p>

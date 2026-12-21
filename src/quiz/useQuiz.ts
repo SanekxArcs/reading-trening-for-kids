@@ -57,14 +57,27 @@ export interface QuizState {
   lastVerdict: AnswerVerdict | null;
 }
 
+/**
+ * What was handed in: the typed text, an option or an order that was tapped, or
+ * an honest "I don't know".
+ */
+type Answer = { kind: "typed" } | { kind: "tapped"; value: string } | { kind: "unknown" };
+
 type Action =
   | { type: "type"; value: string }
   | { type: "hint" }
-  | { type: "submit"; now: number; lang: TextLang; level: ChildLevel }
+  | { type: "submit"; now: number; lang: TextLang; level: ChildLevel; answer: Answer }
   | { type: "next"; now: number };
 
-/** How long the right/wrong flash stays before the next question. */
+/**
+ * How long a verdict stays before the next question.
+ *
+ * Only for a right answer, and for one that will be checked later. A wrong one
+ * waits for the child: it is showing them where the answer was, and that takes
+ * as long as it takes to read.
+ */
 export const REVEAL_MS = 900;
+export const REVEAL_UNSURE_MS = 2_000;
 
 /**
  * Everything that belongs to one question, cleared for the next one.
@@ -104,7 +117,20 @@ function reducer(state: QuizState, action: Action): QuizState {
       if (!question) return state;
 
       const ms = clampAttemptMs(action.now - state.askedAt);
-      const local = gradeLocally(question, state.typed, action.lang);
+      const { answer } = action;
+      const given =
+        answer.kind === "tapped" ? answer.value : answer.kind === "unknown" ? "" : state.typed;
+      // An empty box is a stray tap on the button, not an answer.
+      if (answer.kind === "typed" && given.trim().length === 0) return state;
+
+      // A tapped option is the right one or it is not; there is no spelling to
+      // forgive and nothing left for a model to weigh up.
+      const local: LocalVerdict =
+        answer.kind === "tapped" && !question.items
+          ? given === question.canonicalAnswer
+            ? { verdict: "correct", confidence: 1, reason: "exact" }
+            : { verdict: "incorrect", confidence: 1, reason: "no-overlap" }
+          : gradeLocally(question, given, action.lang);
 
       /**
        * `unsure` reaches the UI intact rather than being coerced.
@@ -136,12 +162,13 @@ function reducer(state: QuizState, action: Action): QuizState {
         score: scored.state,
         answers: [
           ...state.answers,
-          { question, given: state.typed, verdict, local, ms, usedHint: state.usedHint },
+          { question, given, verdict, local, ms, usedHint: state.usedHint },
         ],
       };
     }
 
     case "next": {
+      if (state.phase !== "revealed") return state;
       const next = state.index + 1;
       if (next >= state.questions.length) return { ...state, phase: "finished" };
       return freshQuestion({ ...state, index: next }, action.now);
@@ -165,7 +192,12 @@ export interface Quiz {
   setTyped: (value: string) => void;
   /** Opens the proving sentence, or hides it again once it has been paid for. */
   toggleHint: () => void;
-  submit: () => void;
+  /** Hands in what was typed, or the option that was tapped. */
+  submit: (tapped?: string) => void;
+  /** "I don't know": wrong, but shown the answer straight away. */
+  skip: () => void;
+  /** Moves on from a wrong answer, once it has been looked at. */
+  next: () => void;
 }
 
 export function useQuiz({ questions, lang, level, onFinish }: UseQuizOptions): Quiz {
@@ -185,10 +217,13 @@ export function useQuiz({ questions, lang, level, onFinish }: UseQuizOptions): Q
   // Advance after the reveal. Keyed on the question index so a re-render
   // mid-reveal cannot schedule a second advance.
   useEffect(() => {
-    if (state.phase !== "revealed") return;
-    const handle = setTimeout(() => dispatch({ type: "next", now: Date.now() }), REVEAL_MS);
+    if (state.phase !== "revealed" || state.lastVerdict === "incorrect") return;
+    const handle = setTimeout(
+      () => dispatch({ type: "next", now: Date.now() }),
+      state.lastVerdict === "unsure" ? REVEAL_UNSURE_MS : REVEAL_MS,
+    );
     return () => clearTimeout(handle);
-  }, [state.phase, state.index]);
+  }, [state.phase, state.index, state.lastVerdict]);
 
   useEffect(() => {
     if (state.phase === "finished") onFinish(state.answers, state.score);
@@ -200,9 +235,29 @@ export function useQuiz({ questions, lang, level, onFinish }: UseQuizOptions): Q
   const setTyped = useCallback((value: string) => dispatch({ type: "type", value }), []);
   const toggleHint = useCallback(() => dispatch({ type: "hint" }), []);
   const submit = useCallback(
-    () => dispatch({ type: "submit", now: Date.now(), lang, level }),
+    (tapped?: string) =>
+      dispatch({
+        type: "submit",
+        now: Date.now(),
+        lang,
+        level,
+        answer: tapped === undefined ? { kind: "typed" } : { kind: "tapped", value: tapped },
+      }),
     [lang, level],
   );
+  const skip = useCallback(
+    () => dispatch({ type: "submit", now: Date.now(), lang, level, answer: { kind: "unknown" } }),
+    [lang, level],
+  );
+  const next = useCallback(() => dispatch({ type: "next", now: Date.now() }), []);
 
-  return { state, question: state.questions[state.index] ?? null, setTyped, toggleHint, submit };
+  return {
+    state,
+    question: state.questions[state.index] ?? null,
+    setTyped,
+    toggleHint,
+    submit,
+    skip,
+    next,
+  };
 }
