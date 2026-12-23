@@ -8,3 +8,11 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+// Injected by the kid-mode Android WebView; absent in a normal browser.
+interface Window {
+  KidMode?: {
+    answer(right: boolean): void;
+    done(right: boolean): void;
+  };
+}

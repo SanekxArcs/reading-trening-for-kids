@@ -164,6 +164,10 @@ function QuizBody({ loaded, settings, update, navigate, t }: BodyProps) {
       goalTarget: target,
       playerLevel,
     });
+    // Only the first completion counts. A quiz with no target is done by finishing it.
+    if (resolved.answers.length > 0 && session.finishedAt === null) {
+      window.KidMode?.done(target === null || goalReached);
+    }
     navigate(`/result/${session.id}`, { replace: true });
   };
 
