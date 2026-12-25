@@ -16,6 +16,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/i18n/useI18n";
 import { useSettings } from "@/settings/useSettings";
+import { reportRound } from "@/family/messages";
+import { useLessonSettings } from "@/family/useFamily";
 import { OrderQuestion } from "./OrderQuestion.tsx";
 import { useQuiz, type RecordedAnswer } from "./useQuiz.ts";
 import { getStoredQuestions } from "./questionSource.ts";
@@ -67,8 +69,10 @@ export function QuizScreen() {
   const { t } = useI18n();
   const navigate = useNavigate();
   const { sessionId } = useParams<{ sessionId: string }>();
-  const { settings, update } = useSettings();
+  const { settings: own, update } = useSettings();
   const [loaded, setLoaded] = useState<Loaded | "missing" | null>(null);
+  const textId = loaded && loaded !== "missing" ? loaded.text.id : undefined;
+  const { settings, lesson, ready } = useLessonSettings(textId, own);
 
   useEffect(() => {
     if (!sessionId) return;
@@ -83,18 +87,30 @@ export function QuizScreen() {
 
   if (!loaded) return null;
   if (loaded === "missing") return <NotFound />;
-  return <QuizBody loaded={loaded} settings={settings} update={update} navigate={navigate} t={t} />;
+  if (!ready) return null;
+  return (
+    <QuizBody
+      loaded={loaded}
+      settings={settings}
+      given={lesson !== null}
+      update={update}
+      navigate={navigate}
+      t={t}
+    />
+  );
 }
 
 interface BodyProps {
   loaded: Loaded;
   settings: ReadingSettings;
+  /** A parent gave this text to read, and chose how it is answered. */
+  given: boolean;
   update: (patch: Partial<ReadingSettings>) => void;
   navigate: ReturnType<typeof useNavigate>;
   t: ReturnType<typeof useI18n>["t"];
 }
 
-function QuizBody({ loaded, settings, update, navigate, t }: BodyProps) {
+function QuizBody({ loaded, settings, given: assigned, update, navigate, t }: BodyProps) {
   const { session, text, questions } = loaded;
 
   // The level the questions were made for, not whatever is set by now.
@@ -102,7 +118,7 @@ function QuizBody({ loaded, settings, update, navigate, t }: BodyProps) {
   const dyslexic = settings.dyslexicFont;
   // Read once per round: a level earned mid-round must not move the target the
   // child is currently playing towards.
-  const [playerLevel] = useState(readPlayerLevel);
+  const [playerLevel] = useState(() => readPlayerLevel());
   const target = roundTarget(questions, settings, playerLevel);
 
   const sentences = useMemo(() => splitSentences(text.body, text.lang), [text]);
@@ -164,6 +180,7 @@ function QuizBody({ loaded, settings, update, navigate, t }: BodyProps) {
       goalTarget: target,
       playerLevel,
     });
+    await reportRound(session.id);
     // Only the first completion counts. A quiz with no target is done by finishing it.
     if (resolved.answers.length > 0 && session.finishedAt === null) {
       window.KidMode?.done(target === null || goalReached);
@@ -450,8 +467,9 @@ function QuizBody({ loaded, settings, update, navigate, t }: BodyProps) {
       <div className="mt-auto flex flex-col gap-3">
         {/* Switched here, mid-round, by whoever is answering. It writes through
             to the same setting the parent screen shows, so a child who prefers
-            speaking does not have to re-choose every evening. */}
-        {!question.items && !missed && (
+            speaking does not have to re-choose every evening. Not offered when
+            a parent already chose it for this text. */}
+        {!assigned && !question.items && !missed && (
           <ModeChoice
             label={t("answerMode")}
             value={options ? "choice" : voice ? "voice" : "type"}

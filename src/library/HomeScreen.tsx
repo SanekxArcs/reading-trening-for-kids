@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   BookOpen,
+  ChartNoAxesColumn,
   ClipboardCheck,
   Flame,
   PackageOpen,
   Pencil,
   Plus,
+  Send,
   Share2,
   Star,
 } from "lucide-react";
@@ -17,6 +19,9 @@ import { ProfileSwitcher } from "@/components/ProfileSwitcher";
 import { useI18n } from "@/i18n/useI18n";
 import { listAllSessions, listQuestionSets, listTexts } from "@/data/repositories";
 import type { StoredQuestionSet, StoredSession } from "@/data/db";
+import { useFamilyLink } from "@/family/link";
+import { TodayList } from "@/family/TodayList";
+import { useMyLessons, useResults } from "@/family/useFamily";
 import { isAiConfigured } from "@/ai/service";
 import { readPlayerLevel } from "@/lib/playerLevel";
 import { readingStreak } from "@/progress/summary";
@@ -29,8 +34,11 @@ export function HomeScreen() {
   const { settings } = useSettings();
   const [texts, setTexts] = useState<StoredText[] | null>(null);
   const [sessions, setSessions] = useState<StoredSession[]>([]);
-  const [level] = useState(readPlayerLevel);
+  const [level] = useState(() => readPlayerLevel());
   const [sets, setSets] = useState<StoredQuestionSet[]>([]);
+  const link = useFamilyLink();
+  const lessons = useMyLessons();
+  const unseen = useResults()?.filter((result) => !result.seen).length ?? 0;
 
   useEffect(() => {
     void (async () => {
@@ -43,7 +51,12 @@ export function HomeScreen() {
       setSessions(loadedSessions);
       setSets(loadedSets);
     })();
-  }, []);
+    // Again when a lesson arrives, since its text arrived with it.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies
+  }, [lessons]);
+
+  const today = link?.role === "child" ? (lessons ?? []).filter((item) => !item.sessionId) : [];
+  const library = texts?.filter((text) => !today.some((item) => item.textId === text.id)) ?? null;
 
   const streak = readingStreak(sessions.filter((session) => session.finishedAt !== null));
 
@@ -106,7 +119,18 @@ export function HomeScreen() {
         </ul>
       )}
 
-      {texts === null ? null : texts.length === 0 ? (
+      {link?.role === "parent" && (
+        <Button asChild size="lg" variant={unseen > 0 ? "default" : "outline"}>
+          <Link to="/family">
+            <ChartNoAxesColumn />
+            {unseen > 0 ? t("familyNewResults", { count: unseen }) : t("familyResults")}
+          </Link>
+        </Button>
+      )}
+
+      <TodayList lessons={today} />
+
+      {library === null ? null : texts?.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center gap-5 py-12 text-center">
             <span className="flex size-20 items-center justify-center rounded-full bg-secondary">
@@ -123,13 +147,14 @@ export function HomeScreen() {
         </Card>
       ) : (
         <ul className="flex flex-col gap-3">
-          {texts.map((text) => (
+          {library.map((text) => (
             <li key={text.id}>
               <TextCard
                 text={text}
                 reads={finishedFor(text.id).length}
                 speed={lastSpeed(text.id)}
                 needsReview={wantsReview(text.id)}
+                canGive={link?.role === "parent"}
               />
             </li>
           ))}
@@ -163,11 +188,14 @@ function TextCard({
   reads,
   speed,
   needsReview,
+  canGive,
 }: {
   text: StoredText;
   reads: number;
   speed: number | null;
   needsReview: boolean;
+  /** This is the parent's phone, linked to a tablet. */
+  canGive: boolean;
 }) {
   const { t } = useI18n();
   const hue =
@@ -219,6 +247,20 @@ function TextCard({
       {/* Both are grown-up actions and the screens behind them ask for the
           PIN, so they sit at the edge rather than under the thumb. */}
       <div className="flex flex-wrap justify-end border-t border-border/60 px-2 py-1">
+        {canGive && (
+          <Button
+            asChild
+            variant="ghost"
+            size="sm"
+            className="mr-auto text-primary"
+            aria-label={`${t("sendTitle")}: ${text.title}`}
+          >
+            <Link to={`/send/${text.id}`}>
+              <Send />
+              {t("sendTitle")}
+            </Link>
+          </Button>
+        )}
         <Button
           asChild
           variant="ghost"

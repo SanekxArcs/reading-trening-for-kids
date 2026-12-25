@@ -14,7 +14,7 @@
   <a href="https://github.com/SanekxArcs/reading-trening-for-kids-/actions"><img alt="CI status" src="https://shieldcn.dev/github/ci/SanekxArcs/reading-trening-for-kids-.svg?variant=secondary" /></a>
   <a href="https://github.com/SanekxArcs/reading-trening-for-kids-/commits/main"><img alt="Last commit" src="https://shieldcn.dev/github/last-commit/SanekxArcs/reading-trening-for-kids-.svg?variant=secondary" /></a>
   <img alt="React 19" src="https://shieldcn.dev/badge/React-19-61DAFB.svg?variant=secondary&logo=react" />
-  <img alt="No backend" src="https://shieldcn.dev/badge/backend-none-8B7CF0.svg?variant=secondary&logo=shield" />
+  <img alt="End-to-end encrypted sync" src="https://shieldcn.dev/badge/sync-end--to--end%20encrypted-8B7CF0.svg?variant=secondary&logo=shield" />
   <img alt="Gemini bring your own key" src="https://shieldcn.dev/badge/Gemini-your%20own%20key-F59E0B.svg?variant=secondary&logo=googlegemini" />
   <img alt="Languages UK PL EN" src="https://shieldcn.dev/badge/languages-UK%20%E2%80%A2%20PL%20%E2%80%A2%20EN-16A34A.svg?variant=secondary" />
 </p>
@@ -39,14 +39,26 @@ Points that are only ever earned, combo streaks, a goal that is a share of what 
 
 ## What makes it different
 
-- **No server, no accounts.** The whole app is a PWA that lives in the browser. Texts, questions, sessions and stats sit in IndexedDB on the device.
+- **No accounts, and no server unless you link devices.** The whole app is a PWA that lives in the browser. Texts, questions, sessions and stats sit in IndexedDB on the device.
+- **A phone and a tablet, linked.** A parent prepares a text on the phone and gives it to a child to read; it appears on the tablet by itself, and the answers come back to the phone. What passes between them is encrypted on the device, so the server in the middle cannot read it.
 - **AI with the parent's own key.** Google Gemini is called straight from the browser. The key is pasted in Settings behind the parent PIN, stored only on the device, shown masked, and deletable. The app lists the key's models, prefers the cheapest flash-lite, and lets the parent pick another.
 - **Honest usage meter.** Every call passes through one queue with a daily budget. Usage is measured against whichever limit comes first, the parent's own daily cap or the model's estimated allowance, and the estimate is replaced by the real number the moment the API reports a quota.
 - **Never breaks for the child.** With no key or no network, questions come from an offline generator, answers are graded by a local fuzzy matcher, and cached question sets are replayed. The child never sees a message about keys, quotas or errors.
 - **Lessons travel between families.** A lesson exports as a gzipped pack in a link or a file. The link carries the payload in the URL fragment, so no host ever sees it. The receiving family needs no key. A pack never contains the key, the PIN or any child data, and imported questions are re-validated against their citations.
 - **Several children, one library.** Each child has their own progress, level and settings. Texts and questions are shared.
-- **A backup the family holds.** With no server there is no second copy, so Settings saves everything to a file and restores it. The API key and the PIN stay out of it.
+- **A backup the family holds.** There is no second copy on a server, so Settings saves everything to a file and restores it. The API key and the PIN stay out of it.
 - **Built for small readers.** Font scale up to 3×, line height up to 3, a dyslexia-font toggle that uses OpenDyslexic, Lexend or Atkinson Hyperlegible when installed, touch targets of 56 px for what a child uses and never under 44 px, pastel lilac, mint and peach themes with buttons kept at 5:1 contrast, a dim dark theme that follows the OS, and reduced motion respected everywhere.
+
+## Phone and tablet
+
+1. On the phone: Settings → Phone and tablet → "The parent's phone" → get a family code.
+2. On the tablet: scan the QR code, or open the same screen and type the 16 characters. Pick "The child's tablet".
+3. On the phone, tap "Give to read" on any text. Choose the child, silent or aloud, and how to answer.
+4. The tablet shows it on its first screen. When the round is finished the phone gets the score, the time and every answer. Answers the app could not judge are judged on the phone, and the points go to the child who read it.
+
+Both sides work offline and catch up later. A tablet needs no Gemini key: the questions travel with the text. Only a phone linked as the parent's receives results, and rounds from before the link are not sent.
+
+The family code is the only secret. The encryption key (AES-GCM) and the server's lookup token are both derived from it on the device, and the code itself is never sent. Whoever has it can read the results. "Delete everything from the server" removes the family's data for all devices.
 
 ## Languages
 
@@ -54,7 +66,9 @@ The interface is in Ukrainian, Polish and English. Texts can be in any of the th
 
 ## Privacy
 
-What leaves the device, and only when a Gemini key is set: the text, photographed pages, the child's typed answers, and the read-aloud recording. They go directly to Google's Gemini API under the parent's key. The service worker never caches those calls. Everything else stays local: the Dexie database `read-master` with texts, question sets, sessions, answers, mastery stats and the daily usage ledger, plus settings, the hashed PIN and the player level in localStorage.
+What leaves the device, and only when a Gemini key is set: the text, photographed pages, the child's typed answers, and the read-aloud recording. They go directly to Google's Gemini API under the parent's key. The service worker never caches those calls. When devices are linked, texts given to read, children's names and finished rounds also pass through a [Convex](https://convex.dev) server, encrypted with a key it does not have. It sees sizes, times and random ids.
+
+Everything else stays local: the Dexie database `read-master` with texts, question sets, sessions, answers, mastery stats and the daily usage ledger, plus settings, the hashed PIN and the player level in localStorage.
 
 A backup file holds texts, questions, children's names and results in plain text, and goes only where the parent puts it.
 
@@ -77,7 +91,16 @@ pnpm build           # tsc -b && vite build
 pnpm icons           # redraws the PWA icons from code
 ```
 
-CI runs the same sequence on every push and pull request. `vercel.json` serves the single-page app, caches `/assets` for a year and never caches the service worker, the manifest or `index.html`. There are no environment variables.
+CI runs the same sequence on every push and pull request. `vercel.json` serves the single-page app, caches `/assets` for a year and never caches the service worker, the manifest or `index.html`.
+
+Linking devices needs a free Convex project. Without `VITE_CONVEX_URL` the app is built without that feature.
+
+```sh
+pnpm convex            # local or cloud dev backend; writes .env.local
+npx convex deploy      # production backend, before the frontend
+```
+
+Then set `VITE_CONVEX_URL` to the production URL in the Vercel project and redeploy. It is the only environment variable.
 
 One test, `src/engine/purity.test.ts`, fails the build if the engine or the AI core ever imports React or does I/O. The logic stays testable on its own.
 
@@ -90,6 +113,9 @@ One test, `src/engine/purity.test.ts`, fails the build if the engine or the AI c
 | `/edit/:textId`      | Correct or delete a text, behind the PIN                                                                         |
 | `/review/:textId`    | Parent approves the questions                                                                                    |
 | `/share/:textId`     | Export a lesson pack as a link or file                                                                           |
+| `/send/:textId`      | Give a text to a child on the linked tablet                                                                      |
+| `/family`            | Link devices, texts waiting to be read, results                                                                  |
+| `/family/result/:id` | One round from the tablet                                                                                        |
 | `/import`            | Import a pack                                                                                                    |
 | `/read/:textId`      | Timed reading with the highlighter                                                                               |
 | `/quiz/:sessionId`   | Questions, one at a time                                                                                         |
@@ -108,6 +134,8 @@ src/read/       Reading screen and the highlighter canvas
 src/quiz/ src/result/ src/progress/
 src/library/    Texts and question review
 src/share/      Lesson pack codec, export and import screens
+src/family/     Linked phone and tablet: code, encryption, sync, screens
+convex/         The mailbox the linked devices sync through
 src/settings/   PIN, API key, usage, children, backup, reading options
 src/voice/      Web Speech API answers, recording, words said out loud
 src/data/       Dexie database
@@ -117,4 +145,4 @@ scripts/        Icon generator
 
 ## Stack
 
-React 19, React Router 7, Vite 8, TypeScript 7, Tailwind 4, Radix UI, motion, Dexie 4, vite-plugin-pwa, Vitest with Testing Library, oxlint, Prettier. Package manager pnpm.
+React 19, React Router 7, Vite 8, TypeScript 7, Tailwind 4, Radix UI, motion, Dexie 4, Convex, vite-plugin-pwa, Vitest with Testing Library, oxlint, Prettier. Package manager pnpm.

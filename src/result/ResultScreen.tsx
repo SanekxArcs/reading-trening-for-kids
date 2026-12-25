@@ -1,23 +1,15 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import {
-  ArrowRight,
-  Check,
-  HelpCircle,
-  Home,
-  RotateCcw,
-  Sparkles,
-  ThumbsDown,
-  ThumbsUp,
-  X,
-} from "lucide-react";
+import { ArrowRight, Home, RotateCcw, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { AnswerList } from "@/components/AnswerList";
 import { NotFound } from "@/components/NotFound";
 import { Stat } from "@/components/Stat";
 import { useI18n } from "@/i18n/useI18n";
 import { getSession, getText, listAllSessions, listAnswers, listTexts } from "@/data/repositories";
 import type { StoredAnswer, StoredSession } from "@/data/db";
+import { reportRound } from "@/family/messages";
 import { celebrateWin } from "@/lib/celebrate";
 import { playSound } from "@/lib/sound";
 import { nextText } from "@/library/nextText";
@@ -107,6 +99,7 @@ export function ResultScreen() {
   const settle = async (answerId: string, verdict: "correct" | "incorrect") => {
     const settled = await settleAnswer(session, answers, answerId, verdict);
     setLoaded({ ...loaded, ...settled });
+    void reportRound(session.id);
   };
   const sentences = splitSentences(text.body, text.lang);
 
@@ -215,72 +208,12 @@ export function ResultScreen() {
         </p>
       )}
 
-      <ul className="flex flex-col gap-3">
-        {answers.map((answer) => {
-          // The copy kept with the answer, because the text may have been edited.
-          const sentence = answer.sentence ?? sentences[answer.question.sentenceIndex]?.text ?? "";
-          return (
-            <li key={answer.id}>
-              <Card>
-                <CardContent className="flex flex-col gap-2 py-4">
-                  <div className="flex items-start gap-2">
-                    <Verdict verdict={answer.verdict} />
-                    <p className="font-medium" lang={text.lang}>
-                      {answer.question.prompt}
-                    </p>
-                  </div>
-
-                  <p className="text-sm text-muted-foreground">
-                    {t("yourAnswerWas", { answer: answer.given || "—" })}
-                  </p>
-
-                  {answer.verdict === "unsure" ? (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm text-muted-foreground">{t("grownUpWillCheck")}</p>
-                      {/* The override, and the only place a verdict is ever
-                          changed by hand — by a grown-up, past the PIN, or every
-                          answer would turn out to be right. */}
-                      {checking && (
-                        <>
-                          <p className="w-full text-sm">
-                            {t("correctAnswerIs", { answer: answer.question.canonicalAnswer })}
-                          </p>
-                          <Button
-                            variant="outline"
-                            onClick={() => void settle(answer.id, "correct")}
-                          >
-                            <ThumbsUp />
-                            {t("markCorrect")}
-                          </Button>
-                          <Button
-                            variant="outline"
-                            onClick={() => void settle(answer.id, "incorrect")}
-                          >
-                            <ThumbsDown />
-                            {t("markWrong")}
-                          </Button>
-                        </>
-                      )}
-                    </div>
-                  ) : (
-                    answer.verdict !== "correct" && (
-                      <p className="text-sm">
-                        {t("correctAnswerIs", { answer: answer.question.canonicalAnswer })}
-                      </p>
-                    )
-                  )}
-
-                  {sentence && !answer.question.items && (
-                    <p className="rounded-md bg-muted p-2 text-sm" lang={text.lang}>
-                      {t("fromSentence", { sentence })}
-                    </p>
-                  )}
-                </CardContent>
-              </Card>
-            </li>
-          );
-        })}
-      </ul>
+      <AnswerList
+        answers={answers}
+        lang={text.lang}
+        sentences={sentences}
+        onSettle={checking ? (answerId, verdict) => void settle(answerId, verdict) : undefined}
+      />
 
       <div className="mt-auto flex flex-col gap-3">
         {pending && !checking && (
@@ -307,21 +240,4 @@ export function ResultScreen() {
   );
 
   return checking ? <PinGate onBack={() => setChecking(false)}>{page}</PinGate> : page;
-}
-
-function Verdict({ verdict }: { verdict: StoredAnswer["verdict"] }) {
-  const { t } = useI18n();
-  if (verdict === "correct")
-    return (
-      <Check className="size-5 shrink-0 text-correct" role="img" aria-label={t("answerRight")} />
-    );
-  if (verdict === "unsure")
-    return (
-      <HelpCircle
-        className="size-5 shrink-0 text-muted-foreground"
-        role="img"
-        aria-label={t("grownUpWillCheck")}
-      />
-    );
-  return <X className="size-5 shrink-0 text-wrong" role="img" aria-label={t("answerWrong")} />;
 }

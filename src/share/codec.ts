@@ -1,3 +1,4 @@
+import { gunzip, gzip } from "./gzip.ts";
 import { PackError, readPack, type Pack, type ReadPack } from "./pack.ts";
 
 /**
@@ -37,43 +38,6 @@ function fromBase64Url(value: string): Uint8Array<ArrayBuffer> {
 }
 
 /**
- * A one-chunk stream, built by hand rather than from a Blob.
- *
- * `Blob.stream()` is the obvious way and it is missing from the DOM jsdom
- * gives the tests, which would leave the one piece of this file worth testing
- * untested.
- */
-function streamOf(bytes: Uint8Array<ArrayBuffer>): ReadableStream<BufferSource> {
-  return new ReadableStream<BufferSource>({
-    start(controller) {
-      controller.enqueue(bytes);
-      controller.close();
-    },
-  });
-}
-
-async function collect(
-  stream: ReadableStream<Uint8Array<ArrayBuffer>>,
-): Promise<Uint8Array<ArrayBuffer>> {
-  const chunks: Uint8Array[] = [];
-  const reader = stream.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value) chunks.push(value);
-  }
-
-  const size = chunks.reduce((total, chunk) => total + chunk.length, 0);
-  const out = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return out;
-}
-
-/**
  * Gzip, where the browser has it.
  *
  * `CompressionStream` is everywhere that matters now, but a browser without it
@@ -88,8 +52,7 @@ export async function encodePack(pack: Pack): Promise<string> {
 
   if (typeof CompressionStream === "undefined") return PLAIN + toBase64Url(json);
 
-  const stream = streamOf(json).pipeThrough(new CompressionStream("gzip"));
-  return GZIPPED + toBase64Url(await collect(stream));
+  return GZIPPED + toBase64Url(await gzip(json));
 }
 
 export async function decodePack(encoded: string): Promise<ReadPack> {
@@ -108,7 +71,7 @@ export async function decodePack(encoded: string): Promise<ReadPack> {
   if (flag === GZIPPED) {
     if (typeof DecompressionStream === "undefined") throw new PackError("not-a-pack");
     try {
-      bytes = await collect(streamOf(bytes).pipeThrough(new DecompressionStream("gzip")));
+      bytes = await gunzip(bytes);
     } catch {
       throw new PackError("not-a-pack");
     }

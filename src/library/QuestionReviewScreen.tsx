@@ -9,6 +9,7 @@ import { NotFound } from "@/components/NotFound";
 import { useI18n } from "@/i18n/useI18n";
 import type { TranslationKey } from "@/i18n/translations";
 import { getText, saveReviewedQuestions } from "@/data/repositories";
+import { useFamilyLink } from "@/family/link";
 import { getQuestionsFor } from "@/quiz/questionSource.ts";
 import { useSettings } from "@/settings/useSettings";
 import { PinGate } from "@/settings/PinGate";
@@ -56,6 +57,7 @@ function ReviewBody() {
   const navigate = useNavigate();
   const { textId } = useParams<{ textId: string }>();
   const { settings } = useSettings();
+  const link = useFamilyLink();
 
   const [text, setText] = useState<StoredText | null>(null);
   const [missing, setMissing] = useState(false);
@@ -105,7 +107,8 @@ function ReviewBody() {
     if (!cacheKey) return;
     setSaving(true);
     await saveReviewedQuestions(cacheKey, questions);
-    navigate(`/read/${text.id}`, { replace: true });
+    // On the phone the questions are for the child's tablet, not for here.
+    navigate(link?.role === "parent" ? `/send/${text.id}` : `/read/${text.id}`, { replace: true });
   };
 
   return (

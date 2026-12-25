@@ -382,9 +382,10 @@ export async function recordOutcome(
   statId: string,
   outcome: Parameters<typeof updateStat>[1],
   now = Date.now(),
+  profileId = activeProfileId(),
 ): Promise<boolean> {
   return safeWrite(async () => {
-    const rowId = statPrefix() + statId;
+    const rowId = statPrefix(profileId) + statId;
     const existing = await db.stats.get(rowId);
     const { id: _ignored, ...current } = existing ?? { id: rowId, ...EMPTY_STAT };
     await db.stats.put({ id: rowId, ...updateStat(current, outcome, now) });

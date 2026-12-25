@@ -1,4 +1,4 @@
-import { profileKey } from "./profiles.ts";
+import { activeProfileId, profileKey } from "./profiles.ts";
 
 const KEY = "read_master_level";
 
@@ -14,19 +14,19 @@ const KEY = "read_master_level";
  * Never goes down. A bad round is a bad round; taking a level away for it turns
  * a game into a punishment.
  */
-export function readPlayerLevel(): number {
+export function readPlayerLevel(profileId = activeProfileId()): number {
   try {
-    const raw = Number.parseInt(localStorage.getItem(profileKey(KEY)) ?? "1", 10);
+    const raw = Number.parseInt(localStorage.getItem(profileKey(KEY, profileId)) ?? "1", 10);
     return Number.isInteger(raw) && raw >= 1 ? raw : 1;
   } catch {
     return 1;
   }
 }
 
-export function raisePlayerLevel(): number {
-  const next = readPlayerLevel() + 1;
+export function raisePlayerLevel(profileId = activeProfileId()): number {
+  const next = readPlayerLevel(profileId) + 1;
   try {
-    localStorage.setItem(profileKey(KEY), String(next));
+    localStorage.setItem(profileKey(KEY, profileId), String(next));
   } catch {
     // Private mode: the level just will not survive a reload.
   }

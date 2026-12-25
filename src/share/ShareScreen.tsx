@@ -5,11 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NotFound } from "@/components/NotFound";
 import { useI18n } from "@/i18n/useI18n";
-import { getText, listQuestionSets } from "@/data/repositories";
+import { getText } from "@/data/repositories";
 import { useSettings } from "@/settings/useSettings";
 import { PinGate } from "@/settings/PinGate";
 import type { StoredText } from "@/engine";
-import { buildPack, type Pack } from "./pack.ts";
+import { lessonPack } from "./lessonPack.ts";
+import type { Pack } from "./pack.ts";
 import { encodePack, MAX_LINK_CHARS, packFilename, packLink } from "./codec.ts";
 
 /**
@@ -50,34 +51,12 @@ function ShareBody() {
       if (!loaded) return setMissing(true);
       setText(loaded);
 
-      /**
-       * The best set this text has, for the level being shared.
-       *
-       * A pack with the offline practice questions in it would be worth very
-       * little to the receiver — they can generate those themselves — so the
-       * model's questions are preferred, and a text that has none says so
-       * rather than sending an empty lesson.
-       */
-      const sets = (await listQuestionSets()).filter(
-        (set) => set.textId === loaded.id && set.approved && set.questions.length > 0,
-      );
-      const best =
-        sets.find((set) => set.level === settings.level && set.producedBy !== "local") ??
-        sets.find((set) => set.producedBy !== "local") ??
-        sets.find((set) => set.level === settings.level) ??
-        sets[0];
-
-      if (!best) {
+      const built = await lessonPack(loaded, settings);
+      if (!built) {
         setEmpty(true);
         return;
       }
 
-      const built = buildPack({
-        text: loaded,
-        questions: best.questions,
-        settings: { ...settings, level: best.level },
-        producedBy: best.producedBy,
-      });
       setPack(built);
       setEncoded(await encodePack(built));
     })();

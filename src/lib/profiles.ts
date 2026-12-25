@@ -106,7 +106,8 @@ export function removeProfile(id: string): void {
   saveProfiles(listProfiles().filter((profile) => profile.id !== id));
 }
 
-function subscribe(listener: () => void): () => void {
+/** Calls back when a child is added, renamed, removed or picked. */
+export function watchProfiles(listener: () => void): () => void {
   listeners.add(listener);
   window.addEventListener("storage", listener);
   return () => {
@@ -116,8 +117,8 @@ function subscribe(listener: () => void): () => void {
 }
 
 export function useProfiles(): { profiles: Profile[]; active: Profile } {
-  const raw = useSyncExternalStore(subscribe, () => get(LIST_KEY));
-  const activeId = useSyncExternalStore(subscribe, activeProfileId);
+  const raw = useSyncExternalStore(watchProfiles, () => get(LIST_KEY));
+  const activeId = useSyncExternalStore(watchProfiles, activeProfileId);
   return useMemo(() => {
     const profiles = parse(raw);
     const active = profiles.find((profile) => profile.id === activeId) ?? (profiles[0] as Profile);

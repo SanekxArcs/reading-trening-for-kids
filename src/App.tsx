@@ -6,6 +6,7 @@ import { QuizScreen } from "./quiz/QuizScreen.tsx";
 import { ResultScreen } from "./result/ResultScreen.tsx";
 import { useTheme } from "./lib/useTheme.ts";
 import { useProfiles } from "./lib/profiles.ts";
+import { useFamilySync } from "./family/sync.ts";
 
 /**
  * The screens a child does not open every evening are loaded on demand, so the
@@ -33,11 +34,21 @@ const ShareScreen = lazy(() =>
 const ImportScreen = lazy(() =>
   import("./share/ImportScreen.tsx").then((m) => ({ default: m.ImportScreen })),
 );
+const FamilyScreen = lazy(() =>
+  import("./family/FamilyScreen.tsx").then((m) => ({ default: m.FamilyScreen })),
+);
+const FamilyResultScreen = lazy(() =>
+  import("./family/FamilyResultScreen.tsx").then((m) => ({ default: m.FamilyResultScreen })),
+);
+const SendScreen = lazy(() =>
+  import("./family/SendScreen.tsx").then((m) => ({ default: m.SendScreen })),
+);
 
 export default function App() {
   // Mounted once, at the root: the theme must be applied before any screen
   // paints, and re-applied when the OS flips at dusk.
   useTheme();
+  useFamilySync();
   const { active } = useProfiles();
 
   return (
@@ -50,6 +61,9 @@ export default function App() {
         <Route path="/edit/:textId" element={<EditTextScreen />} />
         <Route path="/review/:textId" element={<QuestionReviewScreen />} />
         <Route path="/share/:textId" element={<ShareScreen />} />
+        <Route path="/send/:textId" element={<SendScreen />} />
+        <Route path="/family" element={<FamilyScreen />} />
+        <Route path="/family/result/:sessionId" element={<FamilyResultScreen />} />
         <Route path="/import" element={<ImportScreen />} />
         <Route path="/read/:textId" element={<ReadScreen />} />
         <Route path="/quiz/:sessionId" element={<QuizScreen />} />

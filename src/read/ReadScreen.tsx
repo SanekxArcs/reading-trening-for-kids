@@ -6,6 +6,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useI18n } from "@/i18n/useI18n";
 import { useSettings } from "@/settings/useSettings";
 import { useReadingTimer } from "./useReadingTimer.ts";
+import { reportRound } from "@/family/messages";
+import { useLessonSettings } from "@/family/useFamily";
 import { getQuestionsFor } from "@/quiz/questionSource.ts";
 import {
   getText,
@@ -44,7 +46,8 @@ export function ReadScreen() {
   const { t } = useI18n();
   const navigate = useNavigate();
   const { textId } = useParams<{ textId: string }>();
-  const { settings, update } = useSettings();
+  const { settings: own, update } = useSettings();
+  const { settings, lesson, ready } = useLessonSettings(textId, own);
   const timer = useReadingTimer();
   const recorder = useRecorder();
   /**
@@ -142,7 +145,7 @@ export function ReadScreen() {
   }, [timer.phase, pauseRecording, resumeRecording]);
 
   if (found === "missing") return <NotFound />;
-  if (!text) return null;
+  if (!text || !ready) return null;
 
   const finish = async () => {
     setStarting(true);
@@ -191,6 +194,8 @@ export function ReadScreen() {
               transcript: outcome.transcript,
             }),
           )
+          // The quiz may have ended, and been reported, before this came back.
+          .then(() => reportRound(session.id))
           .catch(() => {
             // Silent on purpose: the child is answering questions, and there is
             // nothing here they could act on.
@@ -224,21 +229,24 @@ export function ReadScreen() {
             </p>
             {/* Changed here, where the child is about to read, rather than
                 behind the parent PIN. It still writes through to the same
-                setting, so tonight's choice is tomorrow's default. */}
-            <ModeChoice
-              label={t("readingMode")}
-              value={aloud ? "aloud" : "silent"}
-              onChange={(readingMode) => update({ readingMode })}
-              options={[
-                { id: "silent", label: t("readingModeSilent"), icon: <BookOpen /> },
-                {
-                  id: "aloud",
-                  label: t("readingModeAloud"),
-                  icon: <Mic />,
-                  available: canReadAloud,
-                },
-              ]}
-            />
+                setting, so tonight's choice is tomorrow's default. A text a
+                parent gave to read already says how, so there is no choice. */}
+            {!lesson && (
+              <ModeChoice
+                label={t("readingMode")}
+                value={aloud ? "aloud" : "silent"}
+                onChange={(readingMode) => update({ readingMode })}
+                options={[
+                  { id: "silent", label: t("readingModeSilent"), icon: <BookOpen /> },
+                  {
+                    id: "aloud",
+                    label: t("readingModeAloud"),
+                    icon: <Mic />,
+                    available: canReadAloud,
+                  },
+                ]}
+              />
+            )}
 
             {aloud && <p className="text-muted-foreground">{t("readAloudHint")}</p>}
 

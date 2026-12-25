@@ -2,12 +2,15 @@ import Dexie, { type Table } from "dexie";
 import type { ChildLevel, MasteryStat, Question, StoredText } from "@/engine";
 import type { AnswerVerdict } from "@/engine";
 import type { DayLedger } from "@/ai/core/budget";
+import type { ReadingSettings, TextLang } from "@/engine";
+import type { Profile } from "@/lib/profiles";
 
 /**
  * Everything this app knows, and the only copy of it.
  *
  * The math app's IndexedDB was a cache: Convex held the truth and a wipe cost
- * nothing. Here there is no server. A text a parent photographed, and the
+ * nothing. Here the server is only a mailbox between two linked devices, and
+ * most families have none. A text a parent photographed, and the
  * question set that cost API calls to generate, exist here and nowhere else —
  * which is why nothing in the app deletes this database, and why every read is
  * wrapped so that a blocked or corrupt store degrades instead of crashing.
@@ -94,6 +97,49 @@ export interface StoredStat extends MasteryStat {
   id: string;
 }
 
+/** A text a parent gave a child to read. Kept on both devices. */
+export interface StoredLesson {
+  id: string;
+  /** This device's copy of the text. Null on a phone that did not write it. */
+  textId: string | null;
+  /** Whose it is, as `deviceId:profileId`; null for whoever picks it up. */
+  childKey: string | null;
+  title: string;
+  wordCount: number;
+  questionCount: number;
+  level: ChildLevel;
+  readingMode: ReadingSettings["readingMode"];
+  answerMode: ReadingSettings["answerMode"];
+  sentAt: number;
+  /** When it reached the tablet; null until the tablet says so. */
+  receivedAt: number | null;
+  /** The round that finished it. */
+  sessionId: string | null;
+}
+
+/** A finished round that arrived from the child's tablet. */
+export interface StoredResult {
+  /** The session's id on the tablet. */
+  id: string;
+  finishedAt: number;
+  title: string;
+  lang: TextLang;
+  child: Profile;
+  session: StoredSession;
+  answers: StoredAnswer[];
+  /** Verdicts given on this phone, until the tablet sends them back applied. */
+  verdicts: Record<string, "correct" | "incorrect">;
+  seen: boolean;
+}
+
+/** Something waiting to be sent. The newest value for an item is the only one. */
+export interface OutboxRow {
+  itemId: string;
+  value: unknown;
+  /** Tells a newer value from the one being sent right now. */
+  stamp: string;
+}
+
 export interface MetaRow {
   key: string;
   value: unknown;
@@ -107,6 +153,9 @@ class ReadMasterDb extends Dexie {
   stats!: Table<StoredStat, string>;
   ledger!: Table<DayLedger, string>;
   meta!: Table<MetaRow, string>;
+  lessons!: Table<StoredLesson, string>;
+  results!: Table<StoredResult, string>;
+  outbox!: Table<OutboxRow, string>;
 
   constructor() {
     super("read-master");
@@ -132,6 +181,13 @@ class ReadMasterDb extends Dexie {
       stats: "id, lastSeenAt",
       ledger: "day",
       meta: "key",
+    });
+
+    // A phone and a tablet linked together, added in v3.
+    this.version(3).stores({
+      lessons: "id, textId, sentAt",
+      results: "id, finishedAt",
+      outbox: "itemId",
     });
   }
 }

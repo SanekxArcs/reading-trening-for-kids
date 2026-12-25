@@ -3,3 +3,4 @@ dev-dist
 coverage
 pnpm-lock.yaml
 public
+convex/_generated

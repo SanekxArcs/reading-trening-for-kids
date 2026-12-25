@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, TabletSmartphone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -8,6 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { useI18n } from "@/i18n/useI18n";
 import { AppShell } from "@/components/AppShell";
 import { LANG_LABELS, LANGS, type TranslationKey } from "@/i18n/translations";
+import { canLink } from "@/family/sync";
 import { useTheme, type Theme } from "@/lib/useTheme";
 import { isSpeechSupported } from "@/voice/useSpeech";
 import { useSettings } from "./useSettings.ts";
@@ -57,6 +58,23 @@ function SettingsBody() {
         </Button>
         <h1 className="font-display text-2xl font-bold">{t("settings")}</h1>
       </header>
+
+      {canLink && (
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("familyTitle")}</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col items-start gap-4">
+            <p className="text-sm text-muted-foreground">{t("familyIntro")}</p>
+            <Button asChild variant="outline">
+              <Link to="/family">
+                <TabletSmartphone />
+                {t("familyOpen")}
+              </Link>
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       <ChildrenCard />
 

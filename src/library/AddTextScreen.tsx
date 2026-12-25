@@ -8,6 +8,7 @@ import { useI18n } from "@/i18n/useI18n";
 import type { TranslationKey } from "@/i18n/translations";
 import { saveText } from "@/data/repositories";
 import { isAiConfigured } from "@/ai/service";
+import { readLink } from "@/family/link";
 import { useSettings } from "@/settings/useSettings";
 import { ScanCard } from "./ScanCard.tsx";
 import { StoryCard } from "./StoryCard.tsx";
@@ -97,7 +98,9 @@ export function AddTextScreen() {
      * practice questions, for no reason anybody could see.
      */
     const review = settings.reviewQuestions && isAiConfigured();
-    navigate(review ? `/review/${text.id}` : `/read/${text.id}`, { replace: true });
+    // A linked phone prepares texts for the tablet; it does not read them itself.
+    const next = readLink()?.role === "parent" ? "send" : "read";
+    navigate(`/${review ? "review" : next}/${text.id}`, { replace: true });
   };
 
   if (way === null) {
